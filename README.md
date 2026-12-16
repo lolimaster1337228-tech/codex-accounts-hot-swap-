@@ -14,7 +14,7 @@ Source code for a multiple personal account manager for Codex Desktop on Windows
 
 ## Interface
 
-These images were generated from `preview.html` with fictional `example.test` addresses. The preview has no access to Codex authentication or profile data.
+These illustrations use fictional `example.test` addresses. No Codex authentication or profile data was used to make them.
 
 The account icon:
 
@@ -27,8 +27,6 @@ Find it near the bottom of the sidebar, above the usage icon and avatar:
 Clicking it opens the centered account manager:
 
 ![Account manager window with fictional addresses](docs/images/en/accounts-window.png)
-
-To regenerate both language sets, install the Python `playwright` and `Pillow` packages, have Edge or Chrome available, then run `python generate_screenshots.py`. This documentation preview does not launch Codex.
 
 ## Compatibility and limitations
 
