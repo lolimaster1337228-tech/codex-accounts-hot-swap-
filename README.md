@@ -1,4 +1,4 @@
-# Codex Accounts Portable
+# Codex Accounts Hot Swap
 
 [English](README.md) · [Русский](README.ru.md)
 
