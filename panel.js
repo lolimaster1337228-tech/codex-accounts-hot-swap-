@@ -1,0 +1,117 @@
+/* Shared by the injected panel and the isolated preview. No credentials enter this UI. */
+(() => {
+  if (!window.codexAccounts || document.getElementById('ca-open')) return;
+  const api = window.codexAccounts;
+  const en = !/^ru\b/i.test(window.codexAccountsLocale || navigator.language || 'en');
+  const t = (ru, english) => en ? english : ru;
+  const style = document.createElement('style');
+  style.textContent = `
+  #ca-open{width:32px;height:32px;min-width:32px;display:grid;place-items:center;flex:none;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;cursor:pointer}#ca-open:hover{background:#ffffff16}#ca-open svg{width:18px;height:18px;display:block}#ca-open.ca-floating{position:fixed;right:18px;top:52px;z-index:10000;background:#262626}
+  #ca-open,.ca button{font:13px system-ui;color:inherit;background:transparent;border:1px solid #ffffff25;border-radius:8px;padding:9px 13px;cursor:pointer}
+  #ca-open{width:32px;height:32px;min-width:32px;padding:0;border:0;border-radius:50%;display:grid;place-items:center;line-height:1;color:#eee;background:transparent;box-shadow:none}.ca{color:#ececec;background:#242424;border:1px solid #ffffff20;border-radius:16px;padding:0;width:420px;max-width:calc(100vw - 32px);font:14px/1.5 system-ui;box-shadow:0 24px 90px #0007}
+  .ca{position:fixed;inset:0;margin:auto;height:fit-content;max-height:calc(100vh - 48px);overflow:auto}.ca::backdrop{background:#0007}.ca header{padding:22px 24px 14px;display:flex;align-items:center;justify-content:space-between}.ca h2{font-size:19px;letter-spacing:-.3px;margin:0;font-weight:600}.ca .close{border:0;font-size:21px;padding:0 5px;color:#aaa}
+  .ca .content{padding:0 16px}.ca .rows{max-height:300px;overflow:auto;display:grid;gap:4px}.ca .row{display:flex;align-items:center;border-radius:9px}.ca .row:hover{background:#ffffff09}.ca .choose{flex:1;min-width:0;text-align:left;border:0;display:flex;gap:12px;align-items:center;padding:12px 8px}.ca .avatar{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#ffffff12;font-size:13px}.ca .identity{min-width:0;flex:1}.ca .email{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ca small{display:block;color:#a6a6a6;font-size:12px}.ca .mark{color:#a9d8bd;font-size:12px}.ca .remove{border:0;color:#999;font-size:20px;padding:8px 10px}.ca .remove:hover{color:#f2a5a5}.ca .add{margin:12px 8px;width:calc(100% - 16px);text-align:left}.ca footer{border-top:1px solid #ffffff13;padding:16px 24px 20px}.ca label{display:flex;align-items:center;gap:9px;cursor:pointer;font-size:13px}.ca input{accent-color:#b9d1c5;width:15px;height:15px}.ca .status{color:#aaa;font-size:12px;margin:10px 0 0;min-height:18px}.ca button:disabled{opacity:.45;cursor:default}.ca button:focus-visible,.ca input:focus-visible{outline:2px solid #bdcfc5;outline-offset:2px}.ca .empty{color:#aaa;margin:18px 8px}.ca .confirm-copy{padding:0 24px 20px;overflow-wrap:anywhere}.ca .confirm-actions{padding:0 24px 22px;display:flex;justify-content:flex-end;gap:8px}.ca .danger{color:#f0b0b0;border-color:#f0b0b050}.ca[open]{animation:ca-in .12s ease-out}@keyframes ca-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}@media(prefers-reduced-motion:reduce){.ca[open]{animation:none}}`;
+  document.head.append(style);
+  style.textContent += `.ca .quota{display:flex;gap:10px;margin-top:5px;flex-wrap:wrap;align-items:baseline}.ca .quota-line{color:#bdbdbd;font-size:11px;white-space:nowrap}.ca .quota-low{color:#e2af93}.ca .quota-blocked{font-size:10px;color:#bba18f}.ca .quota-reset{font-size:10px;color:#999}.ca .status{margin:0 24px 12px}.ca .status:empty{display:none}.ca .choose{padding:10px 8px}.ca header{padding:17px 20px 10px}.ca footer{padding:13px 20px}.ca .add{margin:10px 8px}.ca,.ca *{-webkit-app-region:no-drag}`;
+  const open = document.createElement('button'); open.id = 'ca-open';open.type='button';open.setAttribute('aria-label',t('Аккаунты','Accounts'));open.title=t('Аккаунты','Accounts');open.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg>';
+  const panel = document.createElement('dialog'); panel.className = 'ca';
+  panel.setAttribute('aria-labelledby', 'ca-title');
+  panel.innerHTML = `<header><h2 id="ca-title">${t('Аккаунты','Accounts')}</h2><button class="close" aria-label="${t('Закрыть','Close')}">×</button></header><div class="content"><div class="rows"></div><button class="add">＋ ${t('Добавить аккаунт','Add account')}</button></div><p class="status" role="status" aria-live="polite"></p>`;
+  const confirm = document.createElement('dialog'); confirm.className = 'ca';
+  confirm.setAttribute('aria-labelledby', 'ca-confirm-title');
+  confirm.innerHTML = `<header><h2 id="ca-confirm-title">${t('Удалить из списка?','Remove from list?')}</h2></header><div class="confirm-copy"></div><div class="confirm-actions"><button class="no">${t('Отмена','Cancel')}</button><button class="danger">${t('Удалить','Remove')}</button></div>`;
+  document.body.append(open, panel, confirm);
+  function placeButton() {
+    const usage=[...document.querySelectorAll('button')].find(button=>button!==open&&/^(Использование|Usage)$/i.test((button.getAttribute('aria-label')||button.textContent||'').trim()));
+    const target=usage?.parentElement;
+    if(target){if(open.parentElement!==target||open.nextElementSibling!==usage)target.insertBefore(open,usage);open.classList.remove('ca-floating');open.style.width=usage.getBoundingClientRect().width+'px';open.style.height=usage.getBoundingClientRect().height+'px';}
+    else{open.classList.add('ca-floating');}
+  }
+  placeButton();
+  const placementObserver=new MutationObserver(()=>{if(!document.contains(open))document.body.append(open);placeButton();});
+  placementObserver.observe(document.body,{childList:true,subtree:true});
+  const rows = panel.querySelector('.rows'), status = panel.querySelector('.status');
+  let busy = false, removing = null;
+  const dateFormat = new Intl.DateTimeFormat(en?'en-US':'ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const shortDateFormat = dateFormat;
+  const quotaViews = [];
+  function drawQuota(node, usage) {
+    node.replaceChildren();
+    if (!usage?.windows?.length) { const unknown=document.createElement('small');unknown.textContent=t('Лимиты ещё не проверены','Limits not checked yet');node.append(unknown);return; }
+    for (const window of usage.windows) {
+      const resetMs=window.resetsAt == null ? null : window.resetsAt*1000;
+      const estimated=window.estimated || (resetMs!=null && usage.fetchedAt<resetMs && Date.now()>=resetMs);
+      const remaining=estimated?100:window.remainingPercent;
+      const duration=window.durationMins===300?t('5 ч','5 hr'):window.durationMins===10080?t('Неделя','Week'):window.durationMins?`${window.durationMins/60} ${t('ч','hr')}`:window.kind==='primary'?t('Основной','Primary'):t('Дополнительный','Secondary');
+      const line=document.createElement('span');line.className='quota-line';
+      if(remaining<=10)line.classList.add('quota-low');
+      const reset=estimated?t('Сброс наступил; значение расчётное','Reset elapsed; estimated value'):resetMs==null?t('Время сброса неизвестно','Reset time unknown'):`${t('Сброс','Reset')} ${dateFormat.format(resetMs)} ${t('МСК','MSK')}`;
+      line.textContent=`${duration} · ${estimated?'≈':''}${Math.round(remaining)}%`;
+      line.title=`${reset}\n${t('Проверено','Checked')} ${dateFormat.format(usage.fetchedAt)} ${t('МСК','MSK')}`;
+      node.append(line);
+    }
+    const pending=usage.windows.filter(window=>window.resetsAt != null && window.resetsAt*1000>Date.now());
+    if(pending.length){
+      const next=pending.reduce((earlier,window)=>window.resetsAt<earlier.resetsAt?window:earlier);
+      const reset=document.createElement('span');reset.className='quota-reset';
+      const label=next.durationMins===300?t('5 ч','5 hr'):next.durationMins===10080?t('нед.','week'):t('лимита','limit');
+      reset.textContent=`${t('Сброс','Reset')} ${label}: ${shortDateFormat.format(next.resetsAt*1000)}`;
+      reset.title=t('Ближайший сброс · время МСК','Next reset · Moscow time');
+      node.append(reset);
+    }
+    if(usage.ordinaryUsageAllowed===false){
+      const blocked=document.createElement('span');blocked.className='quota-blocked';
+      blocked.textContent=t('Лимит исчерпан','Limit exhausted');
+      blocked.title=`${t('По последнему ответу сервера доступ ограничен. Проверено','Access limited by last server response. Checked')} ${dateFormat.format(usage.fetchedAt)} ${t('МСК','MSK')}`;
+      node.append(blocked);
+    }
+  }
+  setInterval(()=>{if(panel.open)for(const {node,usage} of quotaViews)drawQuota(node,usage);},1000);
+  function lock(value) {
+    busy = value;
+    for (const button of panel.querySelectorAll('button:not(.close)')) button.disabled = value;
+  }
+  async function run(action) {
+    if (busy) return;
+    lock(true);
+    try { await action(); await refresh(); }
+    catch { status.textContent = t('Операция не завершена. Текущий вход сохранён.','Operation failed. Current sign-in is preserved.'); }
+    finally { lock(false); }
+  }
+  async function refresh() {
+    const data = await api.list(); rows.replaceChildren(); quotaViews.length=0;
+    for (const account of data.accounts) {
+      const row = document.createElement('div'); row.className = 'row';
+      const choose = document.createElement('button'); choose.className = 'choose';
+      const avatar = document.createElement('span'); avatar.className = 'avatar'; avatar.textContent = account.email.slice(0, 2).toUpperCase();
+      const identity = document.createElement('span'); identity.className = 'identity';
+      const email = document.createElement('span'); email.className = 'email'; email.textContent = account.email;
+      const quota=document.createElement('span');quota.className='quota';drawQuota(quota,account.usage);quotaViews.push({node:quota,usage:account.usage});
+      email.title=account.email;identity.append(email, quota); choose.append(avatar, identity);
+      if (account.active) { const mark = document.createElement('span'); mark.className = 'mark'; mark.textContent = '✓';mark.title=t('Текущий аккаунт','Current account'); choose.append(mark); }
+      choose.setAttribute('aria-label', account.active ? `${account.email}, ${t('текущий аккаунт','current account')}` : `${t('Переключиться на','Switch to')} ${account.email}`);
+      choose.onclick = () => { if (!account.active) run(() => api.switch(account.id)); };
+      const remove = document.createElement('button'); remove.className = 'remove'; remove.textContent = '×';
+      remove.setAttribute('aria-label', `${t('Удалить','Remove')} ${account.email} ${t('из списка','from list')}`);
+      remove.onclick = () => {
+        if (api.nativeRemovalConfirmation) { run(() => api.remove(account.id)); return; }
+        removing = account.id;
+        confirm.querySelector('.confirm-copy').textContent = en ? `Saved sign-in ${account.email} will be removed from this list. The OpenAI account${account.active ? ' and current sign-in' : ''} will remain.` : `Сохранённый вход ${account.email} будет удалён из списка. Сам аккаунт OpenAI${account.active ? ' и текущий вход' : ''} останутся.`;
+        confirm.showModal(); confirm.querySelector('.no').focus();
+      };
+      row.append(choose, remove); rows.append(row);
+    }
+    if (!data.accounts.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('Сохранённых аккаунтов пока нет.','No saved accounts yet.'); rows.append(empty); }
+    status.textContent = data.message || '';
+    lock(busy);
+  }
+  confirm.querySelector('.no').onclick = () => { removing = null; confirm.close(); };
+  confirm.addEventListener('cancel', () => { removing = null; });
+  confirm.querySelector('.danger').onclick = () => {
+    const id = removing; removing = null; confirm.close();
+    if (id) run(() => api.remove(id));
+  };
+  panel.querySelector('.close').onclick = () => panel.close();
+  panel.querySelector('.add').onclick = () => run(() => api.add());
+  open.onclick = () => { panel.showModal(); refresh().catch(() => { status.textContent = t('Не удалось прочитать список аккаунтов.','Could not load accounts.'); }); };
+})();

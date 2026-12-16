@@ -1,0 +1,132 @@
+'use strict';
+const {app, BrowserWindow, ipcMain, dialog} = require('electron');
+const {spawn} = require('node:child_process');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const crypto = require('node:crypto');
+const limits = require('./limits.cjs');
+const {sortAccounts} = require('./account-order.cjs');
+
+module.exports.install = function ({getConnection, python = 'python', home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')}) {
+  if (global.__codexAccountManagerV2) return;
+  global.__codexAccountManagerV2 = true;
+  const root = path.join(home, 'account-manager-v2');
+  // Python runs as an OS process and cannot read virtual files inside app.asar.
+  const helpers = path.join(process.resourcesPath, 'account-manager-v2');
+  const common = {auth:path.join(home,'auth.json'),vault:path.join(root,'accounts.dpapi'),recovery:path.join(root,'recovery.dpapi')};
+  let busy = false;
+  function trusted(event) {
+    if (event.senderFrame !== event.sender.mainFrame) return false;
+    try {const u = new URL(event.senderFrame.url);return u.protocol === 'app:' && u.host === '-' && u.pathname === '/index.html';}
+    catch {return false;}
+  }
+  async function vault(action, params={}) {
+    return new Promise((resolve,reject) => {
+      const child=spawn(python,['-X','utf8',path.join(helpers,'vault.py')],{windowsHide:true,stdio:['pipe','pipe','ignore']});
+      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},10000);
+      child.stdout.on('data',data=>{output+=data;if(output.length>1024*1024){child.kill();reject(new Error('Vault response too large'));}});
+      child.on('error',()=>{clearTimeout(timeout);reject(new Error('Cannot start vault'));});
+      child.on('close',code=>{clearTimeout(timeout);try {const result=JSON.parse(output);if(code!==0||result.error)throw new Error();resolve(result);}catch{reject(new Error('Cannot access account vault'));}});
+      child.stdin.on('error',()=>{});
+      child.stdin.end(JSON.stringify({...common,...params,action}));
+    });
+  }
+  const handle=(name,fn)=>ipcMain.handle('ca2:'+name,async(event,...args)=>{
+    if(!trusted(event))throw new Error('Untrusted account manager caller');
+    if(busy)throw new Error('Account operation in progress');
+    busy=true;
+    try{return await fn(event,...args);}finally{busy=false;}
+  });
+  async function captureUsage() {
+    const stored = await vault('current');
+    if (!stored.current) return false;
+    const connection = getConnection();
+    const before = await connection.sendAppServerRequest('account/read',{refreshToken:false});
+    if (before?.account?.type !== 'chatgpt' || before.account.email.toLowerCase() !== stored.current.email.toLowerCase()) return false;
+    const response = await connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true});
+    const usage = limits.snapshot(response,stored.current.accountId);
+    if (!usage) return false;
+    const after = await vault('current');
+    if (after.current?.id !== stored.current.id) return false;
+    await vault('usage',{id:stored.current.id,usage});
+    return true;
+  }
+  async function restart(event, action, id) {
+    if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
+    const remember=true;
+    // Account refresh is managed by Core. Snapshotting happens only AFTER all captured
+    // processes exit, so their last refresh cannot overwrite the saved credentials.
+    const connection=getConnection();
+    const loaded=await connection.sendAppServerRequest('thread/loaded/list',{});
+    if(loaded?.data?.length) {
+      const response=await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender),{
+        type:'warning',title:'Перезапустить Codex?',message:'Codex будет перезапущен для смены аккаунта.',
+        detail:'Завершите текущие задачи перед продолжением. Доступность чатов зависит от выбранного аккаунта.',
+        buttons:['Отмена','Продолжить'],defaultId:0,cancelId:0});
+      if(response.response!==1)return;
+    }
+    const account=await connection.sendAppServerRequest('account/read',{refreshToken:false});
+    const stored=await vault('current');
+    if(account?.account?.type==='chatgpt'){
+      if(!stored.current||stored.current.email.toLowerCase()!==account.account.email.toLowerCase())throw new Error('Stored login does not match the running app');
+    }else if(stored.current)throw new Error('Authentication store is not synchronized');
+    // Reject secure/alternative stores: an auth.json snapshot could be obsolete.
+    const config=await fs.readFile(path.join(home,'config.toml'),'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
+    if(/^\s*cli_auth_credentials_store\s*=\s*"(?:keyring|auto|ephemeral)"/m.test(config)||/^\s*secret_auth_storage\s*=\s*true/m.test(config))
+      throw new Error('This authentication store requires a dedicated adapter');
+    if(action==='switch'){
+      const list=await vault('list');if(!list.accounts.some(row=>row.id===id))throw new Error('Saved account missing');
+    }
+    try { await captureUsage(); } catch { /* An unavailable quota endpoint must not prevent switching. */ }
+    const requestRoot=path.join(root,'transitions',crypto.randomUUID());
+    await fs.mkdir(requestRoot,{recursive:true});
+    const requestPath=path.join(requestRoot,'request.json');
+    await fs.writeFile(requestPath,JSON.stringify({...common,action,id,remember,parentPid:process.pid,executable:process.execPath,args:process.argv.slice(1).filter(arg=>!arg.startsWith('--ca2-'))}),{flag:'wx'});
+    const worker=spawn(python,['-X','utf8',path.join(helpers,'worker.py'),requestPath],{windowsHide:true,detached:true,stdio:'ignore'});
+    let failed=false;worker.once('error',()=>{failed=true;});worker.unref();
+    let ready=false;
+    for(let i=0;i<100&&!failed;i++){
+      try{await fs.access(path.join(requestRoot,'ready'));ready=true;break;}catch{}
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+    if(!ready)throw new Error('Restart helper could not verify the process tree');
+    // app.quit honors normal before-quit cancellation. The worker changes nothing
+    // if the app remains open, including when a task prevents shutdown.
+    setTimeout(()=>app.quit(),150);
+    return {restarting:true};
+  }
+  handle('list',async()=>{
+    await vault('remember',{remember:true});
+    let updated = false;
+    try { updated = await captureUsage(); } catch { /* Keep the last known limits offline. */ }
+    const data = await vault('list');
+    for (const account of data.accounts) account.usage = limits.project(account.usage);
+    data.accounts = sortAccounts(data.accounts);
+    return {...data,usageUpdated:updated};
+  });
+  handle('remove',async(event,id)=>{
+    if(typeof id!=='string')throw new Error('Invalid account');
+    const list=await vault('list'),account=list.accounts.find(row=>row.id===id);
+    if(!account)return;
+    const confirmation=await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender),{
+      type:'question',title:'Удалить из списка?',message:`Удалить сохранённый вход ${account.email}?`,
+      detail:'Аккаунт OpenAI и текущий вход останутся. Для повторного добавления потребуется авторизация.',
+      buttons:['Отмена','Удалить'],defaultId:0,cancelId:0});
+    if(confirmation.response===1)await vault('remove',{id});
+  });
+  handle('switch',(event,id)=>restart(event,'switch',id));
+  handle('add',event=>restart(event,'add',null));
+  handle('recover',event=>restart(event,'recover',null));
+  const attach=window=>{
+    const inject=async()=>{
+      let u;try{u=new URL(window.webContents.getURL());}catch{return;}
+      if(u.protocol!=='app:'||u.host!=='-'||u.pathname!=='/index.html')return;
+      await window.webContents.executeJavaScript(await fs.readFile(path.join(__dirname,'panel.js'),'utf8'));
+    };
+    window.webContents.on('did-finish-load',()=>inject().catch(()=>{}));
+    if(!window.webContents.isLoading())inject().catch(()=>{});
+  };
+  app.on('browser-window-created',(_event,window)=>attach(window));
+  for(const window of BrowserWindow.getAllWindows())attach(window);
+};

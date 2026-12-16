@@ -1,0 +1,71 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const vm=require('node:vm');
+const {EventEmitter}=require('node:events');
+
+function harness(confirm=0){
+  const handlers=new Map(),calls=[],launches=[];let confirmations=0;
+  const electron={
+    app:{on(){}},
+    BrowserWindow:{getAllWindows:()=>[],fromWebContents:()=>null},
+    ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},
+    dialog:{showMessageBox:async()=>{confirmations++;return {response:confirm}}},
+  };
+  const childProcess={spawn:(executable,args)=>{
+    launches.push({executable,args});
+    const child=new EventEmitter();child.stdout=new EventEmitter();child.stdin=new EventEmitter();child.kill=()=>{};
+    child.stdin.end=text=>{
+      const request=JSON.parse(text);calls.push(request.action);
+      const result=request.action==='list'?{remember:true,accounts:[{id:'a'.repeat(64),email:'test@example.test'}]}:{ok:true};
+      queueMicrotask(()=>{child.stdout.emit('data',JSON.stringify(result));child.emit('close',0)});
+    };
+    return child;
+  }};
+  const context={module:{exports:{}},exports:{},global:{},require:name=>name==='electron'?electron:name==='node:child_process'?childProcess:require(name),
+    __dirname:__dirname,process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},setTimeout,clearTimeout,console,URL};
+  vm.runInNewContext(fs.readFileSync(require.resolve('./main.cjs'),'utf8'),context);
+  context.module.exports.install({getConnection:()=>{throw new Error('No live connection in tests')},home:'C:\\test-only'});
+  const frame={url:'app://-/index.html'},event={senderFrame:frame,sender:{mainFrame:frame}};
+  return {handlers,calls,launches,event,confirmations:()=>confirmations};
+}
+
+test('foreign renderer cannot read accounts or change preferences',async()=>{
+  const h=harness();h.event.senderFrame.url='https://example.test/';
+  await assert.rejects(h.handlers.get('ca2:list')(h.event),/Untrusted/);
+  assert.deepEqual(h.calls,[]);
+});
+
+test('subframe on a trusted origin is rejected',async()=>{
+  const h=harness();h.event.senderFrame={url:'app://-/index.html'};
+  await assert.rejects(h.handlers.get('ca2:list')(h.event),/Untrusted/);
+});
+
+test('cancelled deletion never reaches vault removal',async()=>{
+  const h=harness(0);await h.handlers.get('ca2:remove')(h.event,'a'.repeat(64));
+  assert.equal(h.confirmations(),1);assert.deepEqual(h.calls,['list']);
+});
+
+test('confirmed deletion removes only the selected account',async()=>{
+  const h=harness(1);await h.handlers.get('ca2:remove')(h.event,'a'.repeat(64));
+  assert.equal(h.confirmations(),1);assert.deepEqual(h.calls,['list','remove']);
+});
+
+test('missing account cannot trigger a misleading confirmation',async()=>{
+  const h=harness(1);await h.handlers.get('ca2:remove')(h.event,'missing');
+  assert.equal(h.confirmations(),0);assert.deepEqual(h.calls,['list']);
+});
+
+test('opening the list restores automatic saving',async()=>{
+  const h=harness();await h.handlers.get('ca2:list')(h.event);
+  assert.equal(h.calls[0],'remember');
+});
+
+test('vault helper uses a real resources path and UTF-8 for Cyrillic paths',async()=>{
+  const h=harness();await h.handlers.get('ca2:list')(h.event);
+  assert.equal(h.launches.length,3);
+  assert.deepEqual(Array.from(h.launches[0].args).slice(0,2),['-X','utf8']);
+  assert.ok(h.launches[0].args[2].endsWith('resources\\account-manager-v2\\vault.py'));
+  assert.ok(!h.launches[0].args[2].includes('.asar'));
+});
