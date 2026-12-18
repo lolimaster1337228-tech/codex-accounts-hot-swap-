@@ -42,6 +42,18 @@
   confirm.setAttribute('aria-labelledby', 'ca-confirm-title');
   confirm.innerHTML = `<header><h2 id="ca-confirm-title">${t('Удалить из списка?','Remove from list?')}</h2></header><div class="confirm-copy"></div><div class="confirm-actions"><button class="no">${t('Отмена','Cancel')}</button><button class="danger">${t('Удалить','Remove')}</button></div>`;
   document.body.append(open, panel, confirm);
+  for (const modal of [panel,prefs,confirm]) {
+    let pressedOutside=false;
+    const outside=event=>{const box=modal.getBoundingClientRect();return event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom;};
+    modal.addEventListener('pointerdown',event=>{pressedOutside=event.target===modal&&outside(event);});
+    modal.addEventListener('click',event=>{
+      if(pressedOutside&&event.target===modal&&outside(event)) {
+        modal.close();
+        if(modal===confirm)removing=null;
+      }
+      pressedOutside=false;
+    });
+  }
   function placeButton() {
     const usage=[...document.querySelectorAll('button')].find(button=>button!==open&&/^(Использование|Usage)$/i.test((button.getAttribute('aria-label')||button.textContent||'').trim()));
     const target=usage?.parentElement;
