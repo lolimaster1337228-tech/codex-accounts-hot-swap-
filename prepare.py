@@ -14,7 +14,7 @@ CHUNK = '.vite/build/early-bootstrap-916-47f4a741fd176386.js'
 EXPECTED = '04244e8b0da67759f58c19c894dc96c2b55b1d9656b0340b5918a30168879c03'
 PRELOAD = '.vite/build/preload.js'
 EXPECTED_PRELOAD = '31ed590aefeb821468617ff1ea47cebfe2e98b434918421993e2d49694c938ce'
-FILES = ['main.cjs', 'preload.cjs', 'panel.js', 'limits.cjs', 'account-order.cjs']
+FILES = ['main.cjs', 'preload.cjs', 'panel.js', 'limits.cjs', 'account-order.cjs', 'auto-swap.cjs']
 HELPERS = ['vault.py', 'worker.py', 'transition.py']
 
 

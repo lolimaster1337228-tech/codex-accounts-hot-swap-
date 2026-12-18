@@ -7,6 +7,7 @@ const os = require('node:os');
 const crypto = require('node:crypto');
 const limits = require('./limits.cjs');
 const {sortAccounts} = require('./account-order.cjs');
+const autoSwap = require('./auto-swap.cjs');
 
 module.exports.install = function ({getConnection, python = 'python', home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')}) {
   if (global.__codexAccountManagerV2) return;
@@ -17,6 +18,8 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const common = {auth:path.join(home,'auth.json'),vault:path.join(root,'accounts.dpapi'),recovery:path.join(root,'recovery.dpapi')};
   let busy = false;
   let refreshing = null;
+  const settingsPath=path.join(root,'auto-swap.json');
+  const readSettings=async()=>autoSwap.settings(await fs.readFile(settingsPath,'utf8').then(JSON.parse).catch(()=>({})));
   let latestNativeUsage = null;
   function observeNativeUsage() {
     let connection; try { connection = getConnection(); } catch { return; }
@@ -87,14 +90,21 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
             window.webContents.send('ca2:limitsUpdated');
         } catch { /* Ignore windows that are navigating or closing. */ }
       }
+      if (!busy) {
+        const data=await vault('list');
+        for(const account of data.accounts)account.usage=limits.project(account.usage);
+        const id=autoSwap.choose(data.accounts,await readSettings());
+        const window=BrowserWindow.getAllWindows()[0];
+        if(id&&window){busy=true;try{await restart({sender:window.webContents},'switch',id,true);}finally{busy=false;}}
+      }
     })();
     try { await refreshing; } finally { refreshing = null; }
   }
-  const firstRefresh = setTimeout(() => { void refreshLimitsInBackground(); }, 3000);
+  const firstRefresh = setTimeout(() => { void refreshLimitsInBackground().catch(()=>{}); }, 3000);
   observeNativeUsage();
-  const refreshTimer = setInterval(() => { void refreshLimitsInBackground(); }, 15 * 60 * 1000);
+  const refreshTimer = setInterval(() => { void refreshLimitsInBackground().catch(()=>{}); }, 15 * 60 * 1000);
   app.on('before-quit', () => { clearTimeout(firstRefresh); clearInterval(refreshTimer); });
-  async function restart(event, action, id) {
+  async function restart(event, action, id, automatic=false) {
     if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
     const remember=true;
     // Account refresh is managed by Core. Snapshotting happens only AFTER all captured
@@ -102,6 +112,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     const connection=getConnection();
     const loaded=await connection.sendAppServerRequest('thread/loaded/list',{});
     if(loaded?.data?.length) {
+      if(automatic)return;
       const response=await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender),{
         type:'warning',title:'Перезапустить Codex?',message:'Codex будет перезапущен для смены аккаунта.',
         detail:'Завершите текущие задачи перед продолжением. Доступность чатов зависит от выбранного аккаунта.',
@@ -144,6 +155,11 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     for (const account of data.accounts) account.usage = limits.project(account.usage);
     data.accounts = sortAccounts(data.accounts);
     return data;
+  });
+  handle('settings',async()=>readSettings());
+  handle('saveSettings',async(_event,value)=>{
+    const rule=autoSwap.settings(value);await fs.mkdir(root,{recursive:true});
+    await fs.writeFile(settingsPath,JSON.stringify(rule));return rule;
   });
   handle('remove',async(event,id)=>{
     if(typeof id!=='string')throw new Error('Invalid account');
