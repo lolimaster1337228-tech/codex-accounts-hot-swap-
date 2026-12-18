@@ -110,7 +110,8 @@
       node.append(blocked);
     }
   }
-  setInterval(()=>{if(panel.open)for(const {node,usage} of quotaViews)drawQuota(node,usage);},1000);
+  let countdown;
+  panel.addEventListener('close',()=>clearInterval(countdown));
   function lock(value) {
     busy = value;
     for (const button of panel.querySelectorAll('button:not(.close)')) button.disabled = value;
@@ -159,6 +160,8 @@
   panel.querySelector('.add').onclick = () => run(() => api.add());
   open.onclick = () => {
     panel.showModal();
+    clearInterval(countdown);
+    countdown=setInterval(()=>{for(const {node,usage} of quotaViews)drawQuota(node,usage);},10000);
     refresh().catch(()=>{status.textContent=t('Не удалось прочитать список аккаунтов.','Could not load accounts.');});
   };
   api.onLimitsUpdated?.(()=>{if(panel.open&&!busy)refresh().catch(()=>{});});

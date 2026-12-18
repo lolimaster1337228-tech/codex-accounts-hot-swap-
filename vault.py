@@ -128,7 +128,7 @@ class Vault:
     def refresh_usage(self, fetch=None, active_id=None):
         fetch = fetch or fetch_usage
         value = self.load()
-        updated = 0
+        pending = {}
         def query(row):
             try:
                 if identity(json.dumps(row['auth']).encode())['id'] != row['id']:
@@ -156,11 +156,21 @@ class Vault:
                 result = future.result()
                 if result:
                     key, usage = result
-                    value.setdefault('usage', {})[key] = usage
-                    updated += 1
-        if updated:
-            self.commit(value)
-        return {'updated': updated}
+                    pending[key] = usage
+        if not pending:
+            return {'updated': 0}
+        # Network I/O can outlive a removal or an edit in the panel.
+        latest = self.load()
+        present = {row['id'] for row in latest['accounts']}
+        snapshots = latest.setdefault('usage', {})
+        applied = 0
+        for key, snapshot in pending.items():
+            if key in present and snapshots.get(key) == value.get('usage', {}).get(key):
+                snapshots[key] = snapshot
+                applied += 1
+        if applied:
+            self.commit(latest)
+        return {'updated': applied}
 
 
 def fetch_usage(token, account_id):
@@ -212,7 +222,10 @@ def execute(request):
         if current is None or current['id'] != request['id']:
             raise ValueError('Usage snapshot belongs to a different login')
         value = vault.load()
-        value.setdefault('usage', {})[current['id']] = request['usage']
+        previous = value.setdefault('usage', {}).get(current['id'], {})
+        if previous.get('fetchedAt', 0) >= request['usage']['fetchedAt']:
+            return {'ok': False}
+        value['usage'][current['id']] = request['usage']
         vault.commit(value)
         return {'ok': True}
     if action == 'remove':

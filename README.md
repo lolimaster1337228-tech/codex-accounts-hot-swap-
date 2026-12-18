@@ -23,7 +23,7 @@ This tool is designed to optimize your workflow when you have multiple personal 
 |---|---|
 | Accounts in your profile menu | Click your name → **Accounts**, above “Show Mini” |
 | Instant list | Cached snapshots, active account always first |
-| Limits and resets | Background refresh at startup and every 15 minutes; local countdowns |
+| Limits and resets | Full refresh at startup and every 15 minutes. Active account every 5 seconds with automatic switching enabled, with backoff on errors. |
 | Automatic switching | Remaining threshold, 5-hour or weekly ranking, optional tie breaker |
 | Saved sign-ins | Automatic saving, Windows DPAPI encryption, confirmed removal |
 | Familiar workspace | Shared local chats and projects in a separate app copy |
@@ -77,7 +77,7 @@ For agent installation and verification, also provide:
 - **Git** — to clone the repository; unnecessary if downloading a ZIP.
 - **Node.js** — to run JavaScript tests. A separate Node.js installation is not needed to run the installed manager: its JavaScript runs inside Codex/Electron.
 
-Check the tools with `python --version`, `powershell.exe -NoProfile -Command "$PSVersionTable.PSVersion"`, `git --version`, and `node --version`.
+Check the tools with `python --version`, `powershell.exe -NoProfile -Command '$PSVersionTable.PSVersion'`, `git --version`, and `node --version`.
 
 ## Installation
 

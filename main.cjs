@@ -18,10 +18,10 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const helpers = path.join(process.resourcesPath, 'account-manager-v2');
   const common = {auth:path.join(home,'auth.json'),vault:path.join(root,'accounts.dpapi'),recovery:path.join(root,'recovery.dpapi')};
   let busy = false;
-  let refreshing = null;
+  let refreshing = null, fullPending=false, quitting=false;
   const settingsPath=path.join(root,'auto-swap.json');
   const readSettings=async()=>autoSwap.settings(await fs.readFile(settingsPath,'utf8').then(JSON.parse).catch(()=>({})));
-  let latestNativeUsage = null;
+
   let verifiedCurrent=null,fastBusy=false,nextFastAt=0,fastFailures=0;
   const bounded=(promise,ms=8000)=>new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error('quota-timeout')),ms);
@@ -29,19 +29,24 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   });
   async function fastActiveRefresh() {
     if(fastBusy||refreshing||busy||Date.now()<nextFastAt)return;
-    const rule=await readSettings();if(!rule.enabled)return;
     fastBusy=true;
+    let stage='settings';
     try {
+      const rule=await readSettings();if(!rule.enabled)return;
+      stage='connection';
       const connection=getConnection();
       if(!verifiedCurrent){
+        stage='identity';
         const stored=await vault('current');
         const account=await bounded(connection.sendAppServerRequest('account/read',{refreshToken:false}));
         if(!stored.current||account?.account?.email?.toLowerCase()!==stored.current.email.toLowerCase())throw new Error('account-not-ready');
         verifiedCurrent=stored.current;
       }
+      stage='quota-read';
       const response=await bounded(connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true}));
-      const usage=limits.snapshot({...response,accountId:verifiedCurrent.accountId},verifiedCurrent.accountId);
+      const usage=limits.snapshot(response,verifiedCurrent.accountId);
       if(!usage)throw new Error('Missing quota');
+      stage='cache-write';
       await vault('usage',{id:verifiedCurrent.id,usage});
       fastFailures=0;nextFastAt=0;
       await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:true,windows:limits.project(usage).windows}));
@@ -53,19 +58,12 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
       }
     } catch {fastFailures++;verifiedCurrent=null;nextFastAt=Date.now()+Math.min(60000,5000*2**Math.min(fastFailures,4));
       await fs.mkdir(root,{recursive:true});
-      await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:false,failures:fastFailures,retryAt:nextFastAt}));
+      await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:false,stage,failures:fastFailures,retryAt:nextFastAt}));
     }
-    finally {fastBusy=false;}
-  }
-  function observeNativeUsage() {
-    let connection; try { connection = getConnection(); } catch { return; }
-    if (!connection || connection.__caUsageObserved) return;
-    const original = connection.sendAppServerRequest;
-    connection.sendAppServerRequest = async function(method, ...args) {
-      const response = await original.call(this, method, ...args);
-      return response;
-    };
-    connection.__caUsageObserved = true;
+    finally {
+      fastBusy=false;
+      if(fullPending&&!quitting){fullPending=false;void refreshLimitsInBackground().catch(()=>{});}
+    }
   }
   function trusted(event) {
     if (event.senderFrame !== event.sender.mainFrame) return false;
@@ -89,33 +87,24 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     busy=true;
     try{return await fn(event,...args);}finally{busy=false;}
   });
-  async function captureUsage() {
-    const stored = await vault('current');
-    if (!stored.current) return false;
-    if (!latestNativeUsage) return false;
-    const usage = limits.snapshot(latestNativeUsage.response,stored.current.accountId,latestNativeUsage.fetchedAt);
-    if (!usage) return false;
-    const after = await vault('current');
-    if (after.current?.id !== stored.current.id) return false;
-    await vault('usage',{id:stored.current.id,usage});
-    return true;
-  }
   async function refreshLimitsInBackground() {
-    observeNativeUsage();
-    if (refreshing || busy) return refreshing;
+    if (refreshing || quitting) return refreshing;
+    if (fastBusy) {fullPending=true;return;}
+    if (busy) {setTimeout(()=>refreshLimitsInBackground().catch(()=>{}),1000);return;}
     refreshing = (async () => {
       try {
         const connection = getConnection();
         const before = await vault('current');
-        const account = await connection.sendAppServerRequest('account/read',{refreshToken:false});
+        const account = await bounded(connection.sendAppServerRequest('account/read',{refreshToken:false}));
         if (before.current && account?.account?.type === 'chatgpt' &&
             account.account.email.toLowerCase() === before.current.email.toLowerCase()) {
           verifiedCurrent=before.current;
-          const response = await connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true});
-          latestNativeUsage = {response:{...response,accountId:before.current.accountId},fetchedAt:Date.now()};
+          const response = await bounded(connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true}));
+          const usage=limits.snapshot(response,before.current.accountId);
+          if(usage)await vault('usage',{id:before.current.id,usage});
         }
       } catch { /* An offline host keeps the last snapshot. */ }
-      try { await captureUsage(); } catch { /* Keep the last active snapshot. */ }
+
       try { await vault('refresh_usage'); } catch { /* Keep saved snapshots. */ }
       for (const window of BrowserWindow.getAllWindows()) {
         try {
@@ -137,10 +126,9 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     try { await refreshing; } finally { refreshing = null; }
   }
   const firstRefresh = setTimeout(() => { void refreshLimitsInBackground().catch(()=>{}); }, 3000);
-  observeNativeUsage();
   const refreshTimer = setInterval(() => { void refreshLimitsInBackground().catch(()=>{}); }, 15 * 60 * 1000);
   const activeTimer=setInterval(()=>{void fastActiveRefresh().catch(()=>{});},5000);
-  app.on('before-quit', () => { clearTimeout(firstRefresh); clearInterval(refreshTimer);clearInterval(activeTimer); });
+  app.on('before-quit', () => { quitting=true;clearTimeout(firstRefresh); clearInterval(refreshTimer);clearInterval(activeTimer); });
   async function restart(event, action, id, automatic=false) {
     if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
     const remember=true;
@@ -172,7 +160,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     if(action==='switch'){
       const list=await vault('list');if(!list.accounts.some(row=>row.id===id))throw new Error('Saved account missing');
     }
-    try { await captureUsage(); } catch { /* An unavailable quota endpoint must not prevent switching. */ }
+
     const requestRoot=path.join(root,'transitions',crypto.randomUUID());
     await fs.mkdir(requestRoot,{recursive:true});
     const requestPath=path.join(requestRoot,'request.json');

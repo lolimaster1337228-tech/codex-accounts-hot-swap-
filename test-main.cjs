@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 
-function harness(confirm=0){
+function harness(confirm=0,files=null){
   const handlers=new Map(),calls=[],launches=[],timers=[];let confirmations=0;
   const electron={
     app:{on(){}},
@@ -23,7 +23,7 @@ function harness(confirm=0){
     };
     return child;
   }};
-  const context={module:{exports:{}},exports:{},global:{},require:name=>name==='electron'?electron:name==='node:child_process'?childProcess:require(name),
+  const context={module:{exports:{}},exports:{},global:{},require:name=>name==='node:fs/promises'&&files?files:name==='electron'?electron:name==='node:child_process'?childProcess:require(name),
     __dirname:__dirname,process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},
     setInterval:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearInterval:()=>{},console,URL};
@@ -80,4 +80,16 @@ test('vault helper uses a real resources path and UTF-8 for Cyrillic paths',asyn
   assert.deepEqual(Array.from(h.launches[0].args).slice(0,2),['-X','utf8']);
   assert.ok(h.launches[0].args[2].endsWith('resources\\account-manager-v2\\vault.py'));
   assert.ok(!h.launches[0].args[2].includes('.asar'));
+});
+
+test('failed connection records stage and backs off before retrying',async()=>{
+  const reports=[];
+  const h=harness(0,{readFile:async()=>'{"enabled":true}',mkdir:async()=>{},
+    writeFile:async(_,data)=>reports.push(JSON.parse(data))});
+  const tick=h.timers.find(t=>t.delay===5000).fn;
+  tick();await new Promise(resolve=>setImmediate(resolve));
+  tick();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(reports.length,1);
+  assert.equal(reports[0].stage,'connection');
+  assert.ok(reports[0].retryAt>reports[0].checkedAt);
 });

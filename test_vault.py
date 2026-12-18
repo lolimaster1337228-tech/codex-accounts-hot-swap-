@@ -77,6 +77,24 @@ class VaultTests(unittest.TestCase):
             execute(request)
         self.assertFalse(self.file.exists())
 
+    def test_delayed_snapshot_cannot_roll_back_quota(self):
+        info = self.vault.save(fixture())
+        auth = self.file.parent/'auth.json'
+        auth.write_bytes(fixture())
+        req = dict(action='usage', vault=str(self.file), auth=str(auth), id=info['id'])
+        for stamp in [20, 10]:
+            execute(dict(req, usage={'fetchedAt': stamp}))
+        self.assertEqual(self.vault.listing()['accounts'][0]['usage']['fetchedAt'], 20)
+
+    def test_removal_during_refresh_is_preserved(self):
+        info = self.vault.save(fixture())
+        def delayed(*args):
+            self.vault.remove(info['id'])
+            return {'account_id': 'workspace-a', 'rate_limit': {
+                'primary_window': {'used_percent': 17}}}
+        self.assertEqual(self.vault.refresh_usage(delayed), {'updated': 0})
+        self.assertEqual(self.vault.listing()['accounts'], [])
+
     def test_passive_usage_updates_only_matching_inactive_account(self):
         active = self.vault.save(fixture())
         inactive = self.vault.save(fixture('user-b'))
