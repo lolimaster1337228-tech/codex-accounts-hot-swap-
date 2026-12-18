@@ -92,12 +92,15 @@ if __name__ == '__main__':
     parser.add_argument('--launch', action='store_true', help='Launch the updated prepared app')
     args = parser.parse_args()
     if args.wait:
+        print('Ожидание полного закрытия Codex…', flush=True)
         while True:
             try:
                 result = update(args.install_dir, args.staged, args.backup_dir)
                 if args.launch:
+                    print('Патч установлен. Запускаем обновлённый Codex…', flush=True)
                     launch_prepared(args.install_dir)
-                print(json.dumps(result))
+                print('Обновление завершено.', flush=True)
+                print(json.dumps(result), flush=True)
                 if args.task_name:
                     subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
                         'Unregister-ScheduledTask -TaskName $env:CA_UPDATE_TASK -Confirm:$false'],

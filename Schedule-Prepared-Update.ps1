@@ -1,8 +1,6 @@
-param(
-    [Parameter(Mandatory=$true)][string]$InstallDir,
-    [Parameter(Mandatory=$true)][string]$StagedArchive,
-    [Parameter(Mandatory=$true)][string]$BackupDir
-)
+﻿param([Parameter(Mandatory=$true)][string]$InstallDir,
+      [Parameter(Mandatory=$true)][string]$StagedArchive,
+      [Parameter(Mandatory=$true)][string]$BackupDir)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $python = (Get-Command python -ErrorAction Stop).Source
@@ -11,16 +9,13 @@ foreach ($path in @($script, $StagedArchive, (Join-Path $InstallDir 'manifest.js
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required file missing: $path" }
 }
 if (Test-Path -LiteralPath $BackupDir) { throw 'Backup directory already exists; choose a new path.' }
-$taskName = 'CodexAccountsUpdate-' + [guid]::NewGuid().ToString('N')
+$runner = Join-Path $repo 'Run-Prepared-Update.ps1'
 $arguments = @(
-    ('"' + $script + '"'),
-    '--install-dir', ('"' + [IO.Path]::GetFullPath($InstallDir) + '"'),
-    '--staged', ('"' + [IO.Path]::GetFullPath($StagedArchive) + '"'),
-    '--backup-dir', ('"' + [IO.Path]::GetFullPath($BackupDir) + '"'),
-    '--wait', '--launch', '--task-name', $taskName
+    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + $runner + '"'),
+    '-Python', ('"' + $python + '"'),
+    '-InstallDir', ('"' + [IO.Path]::GetFullPath($InstallDir) + '"'),
+    '-StagedArchive', ('"' + [IO.Path]::GetFullPath($StagedArchive) + '"'),
+    '-BackupDir', ('"' + [IO.Path]::GetFullPath($BackupDir) + '"')
 ) -join ' '
-$action = New-ScheduledTaskAction -Execute $python -Argument $arguments -WorkingDirectory $repo
-$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
-Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -RunLevel Limited | Out-Null
-Write-Host "Обновление поставлено в очередь: $taskName"
-Write-Host 'Закройте Codex сочетанием клавиш Ctrl+Q. После обновления патча скрипт сам запустит обновлённую копию.'
+Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WorkingDirectory $repo -WindowStyle Normal
+Write-Host 'Открыто окно обновления. Следуйте инструкциям в нём.'
