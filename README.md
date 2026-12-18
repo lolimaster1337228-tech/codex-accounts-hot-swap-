@@ -40,7 +40,7 @@ Automatic switching settings:
 
 ![Automatic switching](docs/images/en/auto-swap.png)
 
-Priorities apply in order: **highest 5-hour balance → highest weekly balance on ties**, for example. Automatic switching is off by default. Switching restarts the app and is skipped while tasks are running. After a reset time passes, the balance is marked as estimated until a server response arrives.
+Priorities apply in order: **highest 5-hour balance → highest weekly balance on ties**, for example. Automatic switching is off by default. Automatic switching restarts the app even while tasks are running and can interrupt them. After a reset time passes, the balance is marked as estimated until a server response arrives.
 
 ## Let an agent install it
 

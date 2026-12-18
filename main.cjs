@@ -8,7 +8,7 @@ const crypto = require('node:crypto');
 const limits = require('./limits.cjs');
 const {sortAccounts} = require('./account-order.cjs');
 const autoSwap = require('./auto-swap.cjs');
-const {hasRunningTasks}=require('./task-state.cjs');
+
 
 module.exports.install = function ({getConnection, python = 'python', home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')}) {
   if (global.__codexAccountManagerV2) return;
@@ -157,11 +157,6 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     // Account refresh is managed by Core. Snapshotting happens only AFTER all captured
     // processes exit, so their last refresh cannot overwrite the saved credentials.
     const connection=getConnection();
-    let taskReason;
-    if(automatic && await hasRunningTasks(connection,reason=>{taskReason=reason;})) {
-      await fs.writeFile(path.join(root,'auto-swap-status.json'),JSON.stringify({checkedAt:Date.now(),reason:'running-task',detail:taskReason}));
-      return;
-    }
     const loaded=automatic?{data:[]}:await connection.sendAppServerRequest('thread/loaded/list',{});
     if(loaded?.data?.length) {
       if(automatic)return;
@@ -187,7 +182,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     const requestRoot=path.join(root,'transitions',crypto.randomUUID());
     await fs.mkdir(requestRoot,{recursive:true});
     const requestPath=path.join(requestRoot,'request.json');
-    await fs.writeFile(requestPath,JSON.stringify({...common,action,id,remember,parentPid:process.pid,executable:process.execPath,args:process.argv.slice(1).filter(arg=>!arg.startsWith('--ca2-'))}),{flag:'wx'});
+    await fs.writeFile(requestPath,JSON.stringify({...common,action,id,remember,automatic,parentPid:process.pid,executable:process.execPath,args:process.argv.slice(1).filter(arg=>!arg.startsWith('--ca2-'))}),{flag:'wx'});
     const worker=spawn(python,['-X','utf8',path.join(helpers,'worker.py'),requestPath],{windowsHide:true,detached:true,stdio:'ignore'});
     let failed=false;worker.once('error',()=>{failed=true;});worker.unref();
     let ready=false;
@@ -198,7 +193,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     if(!ready)throw new Error('Restart helper could not verify the process tree');
     // app.quit honors normal before-quit cancellation. The worker changes nothing
     // if the app remains open, including when a task prevents shutdown.
-    setTimeout(()=>app.quit(),150);
+    setTimeout(()=>automatic?app.exit(0):app.quit(),150);
     return {restarting:true};
   }
   handle('list',async()=>{

@@ -71,7 +71,7 @@ def run(request_path):
         transition(request)
         subprocess.Popen([request['executable'], *request.get('args', [])],
                          cwd=str(Path(request['executable']).parent), close_fds=True)
-        atomic_write(root/'result.json', b'{"ok":true}')
+        atomic_write(root/'result.json', json.dumps({'ok': True, 'automatic': request.get('automatic', False)}).encode())
     except Exception:
         atomic_write(root/'result.json', json.dumps({'ok': False,
             'message': 'Переключение не завершено. Закройте Codex и используйте восстановление.'}, ensure_ascii=False).encode())
