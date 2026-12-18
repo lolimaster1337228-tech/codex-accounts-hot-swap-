@@ -34,6 +34,8 @@ def update(install_dir, staged, backup_dir):
         "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Select-Object -ExpandProperty ExecutablePath | ConvertTo-Json -Compress"],
         capture_output=True, text=True, check=True).stdout.strip()
     running = json.loads(process_paths) if process_paths else []
+    if running is None:
+        running = []
     if isinstance(running, str):
         running = [running]
     if any(path and Path(path).resolve() == exe for path in running):
