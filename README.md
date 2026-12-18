@@ -63,6 +63,8 @@ shortcut. Verify startup. I will complete account sign-in myself.
 
 `prepare.py` checks module SHA-256 hashes and a unique hook location. Unknown builds are rejected. The prepared copy does not update with the Store app. Saved sessions can expire and require sign-in. Updating the ASAR integrity declaration in the copied EXE invalidates its original signature. The original installation is untouched.
 
+The active account is read through the Codex app-server first. After a timeout, the manager temporarily uses the server usage endpoint with the current sign-in. Requests do not overlap, so a slow network can extend the actual interval beyond 5 seconds. Failures preserve the last snapshot, and automatic switching uses fresh server-confirmed data.
+
 ## Requirements
 
 To run the manager:
