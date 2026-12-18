@@ -21,3 +21,11 @@ test('a passed reset lifts a previously exhausted account without changing saved
   assert.deepEqual(sortAccounts([waiting,low],now+1000).map(row=>row.id),['waiting','low']);
   assert.equal(waiting.usage.windows[0].remainingPercent,0);
 });
+
+test('stale server block becomes unverified after reset, not exhausted',()=>{
+  const blocked={id:'blocked',usage:{fetchedAt:now-10000,ordinaryUsageAllowed:false,windows:[{remainingPercent:0,resetsAt:(now+1000)/1000},{remainingPercent:80}]}};
+  const usable=account('usable',5,50);
+  const unknown={id:'unknown'};
+  assert.deepEqual(sortAccounts([blocked,unknown,usable],now).map(row=>row.id),['usable','unknown','blocked']);
+  assert.deepEqual(sortAccounts([blocked,unknown,usable],now+1000).map(row=>row.id),['usable','blocked','unknown']);
+});

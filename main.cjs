@@ -100,6 +100,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     await vault('remember',{remember:true});
     let updated = false;
     try { updated = await captureUsage(); } catch { /* Keep the last known limits offline. */ }
+    try { await vault('refresh_usage'); } catch { /* Keep prior snapshots for unavailable accounts. */ }
     const data = await vault('list');
     for (const account of data.accounts) account.usage = limits.project(account.usage);
     data.accounts = sortAccounts(data.accounts);

@@ -13,7 +13,8 @@ function rank(account, now) {
   const values = usage.windows.map(window => available(window, usage.fetchedAt, now)).filter(value => value != null);
   if (!values.length) return {group:1, score:-1};
   const score = Math.min(...values); // The tightest window determines practical capacity.
-  return {group:usage.ordinaryUsageAllowed === false || score <= 0 ? 2 : 0, score};
+  const resetElapsed = usage.windows.some(window => window.resetsAt != null && usage.fetchedAt < window.resetsAt * 1000 && now >= window.resetsAt * 1000);
+  return {group:score <= 0 || (usage.ordinaryUsageAllowed === false && !resetElapsed) ? 2 : usage.ordinaryUsageAllowed === false ? 1 : 0, score};
 }
 
 function sortAccounts(accounts, now = Date.now()) {

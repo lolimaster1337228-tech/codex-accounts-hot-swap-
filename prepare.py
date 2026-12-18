@@ -54,7 +54,7 @@ def insert(tree, name, data):
         'blocks': [sha(data[i:i+block]) for i in range(0, len(data), block)]}}
 
 
-def patch_asar(source, destination):
+def patch_asar(source, destination, update_existing=False):
     with source.open('rb') as f:
         tree, base, old_hash = header(f)
         originals = copy.deepcopy(dict(entries(tree)))
@@ -62,19 +62,24 @@ def patch_asar(source, destination):
             entry = originals[name]
             f.seek(base + int(entry['offset']))
             return f.read(entry['size'])
-        chunk, preload = read(CHUNK), read(PRELOAD)
-        if sha(chunk) != EXPECTED or sha(preload) != EXPECTED_PRELOAD:
-            raise ValueError('Unknown app build; no patch applied')
-        anchor = b'let C=this.createAppServerConnection(oI.n);'
-        if chunk.count(anchor) != 1:
-            raise ValueError('Startup hook is not unique')
-        replacement = anchor + ('require("./account-manager-v2/main.cjs").install({getConnection:()=>C,python:' + json.dumps(sys.executable) + '});').encode()
-        replacements = {CHUNK: chunk.replace(anchor, replacement),
-                        PRELOAD: preload + b'\n' + (HERE/'preload.cjs').read_bytes()}
+        if update_existing:
+            if '.vite/build/account-manager-v2/main.cjs' not in originals:
+                raise ValueError('Account manager is not installed in this archive')
+            replacements = {}
+        else:
+            chunk, preload = read(CHUNK), read(PRELOAD)
+            if sha(chunk) != EXPECTED or sha(preload) != EXPECTED_PRELOAD:
+                raise ValueError('Unknown app build; no patch applied')
+            anchor = b'let C=this.createAppServerConnection(oI.n);'
+            if chunk.count(anchor) != 1:
+                raise ValueError('Startup hook is not unique')
+            replacement = anchor + ('require("./account-manager-v2/main.cjs").install({getConnection:()=>C,python:' + json.dumps(sys.executable) + '});').encode()
+            replacements = {CHUNK: chunk.replace(anchor, replacement),
+                            PRELOAD: preload + b'\n' + (HERE/'preload.cjs').read_bytes()}
         for name in FILES:
             replacements['.vite/build/account-manager-v2/' + name] = (HERE/name).read_bytes()
         # A stale V8 cache must never execute instead of the modified source.
-        for name in (CHUNK + '.owl-cjs-cache', PRELOAD + '.owl-cjs-cache'):
+        for name in (() if update_existing else (CHUNK + '.owl-cjs-cache', PRELOAD + '.owl-cjs-cache')):
             parent = tree
             parts = name.split('/')
             for part in parts[:-1]:

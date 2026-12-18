@@ -64,7 +64,7 @@ test('opening the list restores automatic saving',async()=>{
 
 test('vault helper uses a real resources path and UTF-8 for Cyrillic paths',async()=>{
   const h=harness();await h.handlers.get('ca2:list')(h.event);
-  assert.equal(h.launches.length,3);
+  assert.equal(h.launches.length,4);
   assert.deepEqual(Array.from(h.launches[0].args).slice(0,2),['-X','utf8']);
   assert.ok(h.launches[0].args[2].endsWith('resources\\account-manager-v2\\vault.py'));
   assert.ok(!h.launches[0].args[2].includes('.asar'));

@@ -8,7 +8,7 @@ Source code for a multiple personal account manager for Codex Desktop on Windows
 
 - An account icon in the sidebar opens the saved sign-ins. The current sign-in is saved automatically before switching or adding another account.
 - Removing a saved sign-in requires confirmation. Secrets are stored with Windows DPAPI for the current Windows user, outside this repository.
-- Opening the list fetches current limits for the active account. Other accounts display their last saved snapshot; after a known reset time, the remaining balance is estimated at `≈ 100%` until the next server response. Accounts are sorted by available balance.
+- Opening the list fetches current limits for every saved account using separate read-only requests without switching the active sign-in. If a request fails, its last saved snapshot remains; after a known reset time, the remaining balance is estimated at `≈ 100%` until a successful server response. Accounts are sorted by available balance.
 - Switching completes after the app exits and restarts. Reliable switching between distinct personal accounts within the same process has not been confirmed for this build.
 - The manager interface follows the app's Russian or English locale.
 

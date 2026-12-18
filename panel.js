@@ -59,10 +59,12 @@
       reset.title=t('Ближайший сброс · время МСК','Next reset · Moscow time');
       node.append(reset);
     }
+    const resetElapsed=usage.windows.some(window=>window.estimated || (window.resetsAt!=null && usage.fetchedAt<window.resetsAt*1000 && Date.now()>=window.resetsAt*1000));
+    const stillExhausted=usage.windows.some(window=>!window.estimated && !(window.resetsAt!=null && usage.fetchedAt<window.resetsAt*1000 && Date.now()>=window.resetsAt*1000) && window.remainingPercent<=0);
     if(usage.ordinaryUsageAllowed===false){
       const blocked=document.createElement('span');blocked.className='quota-blocked';
-      blocked.textContent=t('Лимит исчерпан','Limit exhausted');
-      blocked.title=`${t('По последнему ответу сервера доступ ограничен. Проверено','Access limited by last server response. Checked')} ${dateFormat.format(usage.fetchedAt)} ${t('МСК','MSK')}`;
+      blocked.textContent=resetElapsed&&!stillExhausted?t('Доступ не проверен','Access not checked'):t('Лимит исчерпан','Limit exhausted');
+      blocked.title=resetElapsed&&!stillExhausted?t('После сброса нужен новый ответ сервера','A new server response is needed after reset'):`${t('По последнему ответу сервера доступ ограничен. Проверено','Access limited by last server response. Checked')} ${dateFormat.format(usage.fetchedAt)} ${t('МСК','MSK')}`;
       node.append(blocked);
     }
   }

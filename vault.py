@@ -8,6 +8,9 @@ import os
 from pathlib import Path
 import sys
 import uuid
+import urllib.request
+import urllib.error
+import time
 
 
 def protect(data, decrypt=False):
@@ -121,6 +124,56 @@ class Vault:
             raise ValueError('Saved login identity mismatch')
         return raw
 
+    def refresh_usage(self, fetch=None, active_id=None):
+        fetch = fetch or fetch_usage
+        value = self.load()
+        updated = 0
+        for row in value['accounts']:
+            if row['id'] == active_id:
+                continue
+            try:
+                if identity(json.dumps(row['auth']).encode())['id'] != row['id']:
+                    continue
+                payload = fetch(row['auth']['tokens']['access_token'], row['accountId'])
+                if payload.get('account_id') != row['accountId']:
+                    continue
+                limits = payload.get('rate_limit') or {}
+                def window(item):
+                    if not isinstance(item, dict) or not isinstance(item.get('used_percent'), (int, float)):
+                        return None
+                    return {'usedPercent': item['used_percent'], 'resetsAt': item.get('resets_at'),
+                            'windowDurationMins': item.get('limit_window_seconds', 0) // 60 or None}
+                primary, secondary = window(limits.get('primary_window')), window(limits.get('secondary_window'))
+                if not primary and not secondary:
+                    continue
+                value.setdefault('usage', {})[row['id']] = {
+                    'fetchedAt': int(time.time() * 1000), 'primary': primary, 'secondary': secondary,
+                    'ordinaryUsageAllowed': (limits.get('rate_limit') or {}).get('allowed') if isinstance(limits.get('rate_limit'), dict) else None}
+                updated += 1
+            except (KeyError, ValueError, TypeError, OSError, urllib.error.URLError):
+                continue
+        if updated:
+            self.commit(value)
+        return {'updated': updated}
+
+
+def fetch_usage(token, account_id):
+    if not isinstance(account_id, str) or not account_id or '\r' in account_id or '\n' in account_id:
+        raise ValueError('Invalid account ID')
+    request = urllib.request.Request('https://chatgpt.com/backend-api/wham/usage', headers={
+        'Authorization': 'Bearer ' + token, 'ChatGPT-Account-Id': account_id,
+        'Accept': 'application/json'})
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            raise ValueError('Unexpected usage redirect')
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=12) as response:
+        if response.status != 200 or int(response.headers.get('Content-Length', '0')) > 1024 * 1024:
+            raise ValueError('Unexpected usage response')
+        body = response.read(1024 * 1024 + 1)
+        if len(body) > 1024 * 1024:
+            raise ValueError('Usage response too large')
+        return json.loads(body)
+
 
 def execute(request):
     vault = Vault(request['vault'])
@@ -140,6 +193,14 @@ def execute(request):
         return vault.listing(current) | {'canRecover': Path(request['recovery']).is_file()}
     if action == 'current':
         return {'current': identity(auth.read_bytes()) if auth.exists() else None}
+    if action == 'refresh_usage':
+        active_id = None
+        if auth.exists():
+            try:
+                active_id = identity(auth.read_bytes())['id']
+            except (ValueError, KeyError, IndexError, TypeError):
+                pass
+        return vault.refresh_usage(active_id=active_id)
     if action == 'usage':
         current = identity(auth.read_bytes()) if auth.exists() else None
         if current is None or current['id'] != request['id']:
