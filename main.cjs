@@ -25,6 +25,19 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
 
   let verifiedCurrent=null,fastBusy=false,nextFastAt=0,fastFailures=0;
   let activeSnapshot=null,lastSavedAt=0,lastSavedValue='',lastCandidatesAt=0,lastDecisionAt=0;
+  let directUntil=0;
+  async function readActiveQuota(connection,current) {
+    if(Date.now()>=directUntil){
+      try {
+        const response=await bounded(connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true}));
+        const usage=limits.snapshot(response,current.accountId);
+        if(usage)return usage;
+      } catch {directUntil=Date.now()+15*60*1000;}
+    }
+    const result=await vault('active_usage');
+    if(result.current?.id!==current.id)throw new Error('Active login changed');
+    return result.usage;
+  }
   const errorKind=error=>error?.message==='quota-timeout'?'timeout':Number.isInteger(error?.code)?`rpc-${error.code}`:error?.code==='ETIMEDOUT'?'network-timeout':'request-failed';
   const bounded=(promise,ms=8000)=>new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error('quota-timeout')),ms);
@@ -46,8 +59,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
         verifiedCurrent=stored.current;
       }
       stage='quota-read';
-      const response=await bounded(connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true}));
-      const usage=limits.snapshot(response,verifiedCurrent.accountId);
+      const usage=await readActiveQuota(connection,verifiedCurrent);
       if(!usage)throw new Error('Missing quota');
       stage='cache-write';
       activeSnapshot={id:verifiedCurrent.id,usage};
@@ -81,7 +93,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   async function vault(action, params={}) {
     return new Promise((resolve,reject) => {
       const child=spawn(python,['-X','utf8',path.join(helpers,'vault.py')],{windowsHide:true,stdio:['pipe','pipe','ignore']});
-      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},action==='refresh_usage'?20000:10000);
+      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},['refresh_usage','active_usage'].includes(action)?20000:10000);
       child.stdout.on('data',data=>{output+=data;if(output.length>1024*1024){child.kill();reject(new Error('Vault response too large'));}});
       child.on('error',()=>{clearTimeout(timeout);reject(new Error('Cannot start vault'));});
       child.on('close',code=>{clearTimeout(timeout);try {const result=JSON.parse(output);if(code!==0||result.error)throw new Error();resolve(result);}catch{reject(new Error('Cannot access account vault'));}});
@@ -107,8 +119,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
         if (before.current && account?.account?.type === 'chatgpt' &&
             account.account.email.toLowerCase() === before.current.email.toLowerCase()) {
           verifiedCurrent=before.current;
-          const response = await bounded(connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true}));
-          const usage=limits.snapshot(response,before.current.accountId);
+          const usage=await readActiveQuota(connection,before.current);
           if(usage)await vault('usage',{id:before.current.id,usage});
         }
       } catch { /* An offline host keeps the last snapshot. */ }

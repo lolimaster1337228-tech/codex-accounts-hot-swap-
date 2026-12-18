@@ -209,6 +209,24 @@ def execute(request):
         return vault.listing(current) | {'canRecover': Path(request['recovery']).is_file()}
     if action == 'current':
         return {'current': identity(auth.read_bytes()) if auth.exists() else None}
+    if action == 'active_usage':
+        raw = auth.read_bytes()
+        info = identity(raw)
+        data = json.loads(raw)
+        payload = fetch_usage(data['tokens']['access_token'], info['accountId'])
+        if payload.get('account_id') != info['accountId'] or auth.read_bytes() != raw:
+            raise ValueError('Active login changed')
+        rate = payload.get('rate_limit') or {}
+        def window(item):
+            if not isinstance(item, dict) or not isinstance(item.get('used_percent'), (int, float)):
+                return None
+            return {'usedPercent': item['used_percent'], 'resetsAt': item.get('reset_at'),
+                    'windowDurationMins': item.get('limit_window_seconds', 0) // 60 or None}
+        usage = {'fetchedAt': int(time.time()*1000), 'primary': window(rate.get('primary_window')),
+                 'secondary': window(rate.get('secondary_window')), 'ordinaryUsageAllowed': rate.get('allowed')}
+        if not usage['primary'] and not usage['secondary']:
+            raise ValueError('No quota windows')
+        return {'current': info, 'usage': usage}
     if action == 'refresh_usage':
         active_id = None
         if auth.exists():
