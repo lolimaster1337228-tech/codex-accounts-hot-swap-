@@ -30,9 +30,13 @@ A personal account manager for Codex Desktop on Windows. The installer creates a
 
 Previews are rendered from the current manager UI code. The `example.test` accounts and quota values are fictional.
 
-| Accounts | Automatic switching |
-|:---:|:---:|
-| ![Accounts](docs/images/en/accounts-window.png) | ![Rules](docs/images/en/auto-swap.png) |
+Profile menu and account list in Russian and English. Edited from screenshots of the current app: personal data replaced and English labels translated.
+
+![Profile menu and accounts — RU / EN](docs/images/profile-menu-and-accounts.png)
+
+Automatic switching settings:
+
+![Automatic switching](docs/images/en/auto-swap.png)
 
 Priorities apply in order: **highest 5-hour balance → highest weekly balance on ties**, for example. Automatic switching is off by default. Switching restarts the app and is skipped while tasks are loaded. After a reset time passes, the balance is marked as estimated until a server response arrives.
 
