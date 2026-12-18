@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const limits = require('./limits.cjs');
 const {sortAccounts} = require('./account-order.cjs');
 const autoSwap = require('./auto-swap.cjs');
+const {hasRunningTasks}=require('./task-state.cjs');
 
 module.exports.install = function ({getConnection, python = 'python', home = process.env.CODEX_HOME || path.join(os.homedir(), '.codex')}) {
   if (global.__codexAccountManagerV2) return;
@@ -27,10 +28,6 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     const original = connection.sendAppServerRequest;
     connection.sendAppServerRequest = async function(method, ...args) {
       const response = await original.call(this, method, ...args);
-      if (method === 'account/rateLimits/read') {
-        latestNativeUsage = {response, fetchedAt:Date.now()};
-        void captureUsage().catch(()=>{});
-      }
       return response;
     };
     connection.__caUsageObserved = true;
@@ -93,7 +90,10 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
       if (!busy) {
         const data=await vault('list');
         for(const account of data.accounts)account.usage=limits.project(account.usage);
-        const id=autoSwap.choose(data.accounts,await readSettings());
+        const rule=await readSettings();
+        const id=autoSwap.choose(data.accounts,rule);
+        const active=data.accounts.find(account=>account.active);
+        await fs.writeFile(path.join(root,'auto-swap-status.json'),JSON.stringify({checkedAt:Date.now(),reason:!rule.enabled?'disabled':id?'candidate-found':'threshold-not-reached-or-no-eligible-account',activeFetchedAt:active?.usage?.fetchedAt,windows:active?.usage?.windows}));
         const window=BrowserWindow.getAllWindows()[0];
         if(id&&window){busy=true;try{await restart({sender:window.webContents},'switch',id,true);}finally{busy=false;}}
       }
@@ -110,7 +110,11 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     // Account refresh is managed by Core. Snapshotting happens only AFTER all captured
     // processes exit, so their last refresh cannot overwrite the saved credentials.
     const connection=getConnection();
-    const loaded=await connection.sendAppServerRequest('thread/loaded/list',{});
+    if(automatic && await hasRunningTasks(connection)) {
+      await fs.writeFile(path.join(root,'auto-swap-status.json'),JSON.stringify({checkedAt:Date.now(),reason:'running-task'}));
+      return;
+    }
+    const loaded=automatic?{data:[]}:await connection.sendAppServerRequest('thread/loaded/list',{});
     if(loaded?.data?.length) {
       if(automatic)return;
       const response=await dialog.showMessageBox(BrowserWindow.fromWebContents(event.sender),{
