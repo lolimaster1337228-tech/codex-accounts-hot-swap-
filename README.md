@@ -1,40 +1,61 @@
+<div align="center">
+
 # Codex Accounts Hot Swap
 
-[English](README.md) · [Русский](README.ru.md)
+**Multiple accounts. One local workspace.**
 
-Source code for a multiple personal account manager for Codex Desktop on Windows. The installer creates a separate app copy and a desktop shortcut. The copy uses the regular local Codex profile (`CODEX_HOME` or `%USERPROFILE%\.codex`), so existing chats and projects remain available. The original installation is untouched.
+**English** · [Русский](README.ru.md)
+
+![Interface](docs/images/en/accounts-window.png)
+
+</div>
+
+> **Adapted for app `26.1215.22330` · Windows MSIX `26.1215.2850.0`.**
+> The internal version is reported by the app updater; MSIX is the installed Windows package version. These are different identifiers for the same installation. Newer builds require compatibility checks.
+
+A personal account manager for Codex Desktop on Windows. The installer creates a separate app copy and desktop shortcut. Existing local chats and projects use the shared `CODEX_HOME` or `%USERPROFILE%\.codex` profile.
 
 ## Features
 
-- An account icon in the sidebar opens the saved sign-ins. The current sign-in is saved automatically before switching or adding another account.
-- Removing a saved sign-in requires confirmation. Secrets are stored with Windows DPAPI for the current Windows user, outside this repository.
-- The list opens from cache. Saved accounts refresh in the background at startup and every 15 minutes. The active account is read through the native Codex app-server. Countdown timers run locally; values after reset are marked as estimates. The active account is always first.
-- Switching completes after the app exits and restarts. Reliable switching between distinct personal accounts within the same process has not been confirmed for this build.
-- The manager interface follows the app's Russian or English locale.
+| Feature | Behavior |
+|---|---|
+| Accounts in your profile menu | Click your name → **Accounts**, above “Show Mini” |
+| Instant list | Cached snapshots, active account always first |
+| Limits and resets | Background refresh at startup and every 15 minutes; local countdowns |
+| Automatic switching | Remaining threshold, 5-hour or weekly ranking, optional tie breaker |
+| Saved sign-ins | Automatic saving, Windows DPAPI encryption, confirmed removal |
+| Familiar workspace | Shared local chats and projects in a separate app copy |
 
 ## Interface
 
-These illustrations use fictional `example.test` addresses. No Codex authentication or profile data was used to make them.
+Previews are rendered from the current manager UI code. The `example.test` accounts and quota values are fictional.
 
-The account icon:
+| Accounts | Automatic switching |
+|:---:|:---:|
+| ![Accounts](docs/images/en/accounts-window.png) | ![Rules](docs/images/en/auto-swap.png) |
 
-![Account icon](docs/images/en/account-icon.png)
+Priorities apply in order: **highest 5-hour balance → highest weekly balance on ties**, for example. Automatic switching is off by default. Switching restarts the app and is skipped while tasks are loaded. After a reset time passes, the balance is marked as estimated until a server response arrives.
 
-Find it near the bottom of the sidebar, above the usage icon and avatar:
+## Let an agent install it
 
-![Account icon location](docs/images/en/where-is-icon.png)
+Give your agent the repository URL and this request:
 
-Clicking it opens the centered account manager:
+```text
+Clone this repository and read AGENTS.md and README.md.
+Check my installed Codex version and adapt it to my environment.
+Create a prepared copy using my existing local chats and a desktop
+shortcut. Verify startup. I will complete account sign-in myself.
+```
 
-![Account manager window with fictional addresses](docs/images/en/accounts-window.png)
+## Compatibility
 
-Reset labels show time remaining. When the 5-hour balance reaches 100%, the label switches to the weekly reset if its time is known.
+| Component | Requirement |
+|---|---|
+| Internal app version | `26.1215.22330` |
+| Windows MSIX package | `26.1215.2850.0` |
+| Environment | Windows, Python 3; Node.js for tests |
 
-## Compatibility and limitations
-
-The patch is pinned to Codex Desktop internal version `26.1120.50957`. `prepare.py` checks SHA-256 hashes of two app modules and the hook location. For another build, an agent must inspect and adapt the hooks and verify behavior; merely replacing hashes is insufficient. Windows, an installed Codex Desktop app, Python 3, and Node.js for tests are required. Launching with local chats also requires an existing regular Codex profile.
-
-Saved sessions can expire or be revoked, requiring a normal sign-in. Profile data may differ by account. The prepared copy does not update automatically with the Store app. Updating the ASAR integrity hash in the *copied* EXE invalidates that copy's original digital signature.
+`prepare.py` checks module SHA-256 hashes and a unique hook location. Unknown builds are rejected. The prepared copy does not update with the Store app. Saved sessions can expire and require sign-in. Updating the ASAR integrity declaration in the copied EXE invalidates its original signature. The original installation is untouched.
 
 ## Installation
 
@@ -60,7 +81,7 @@ For a prepared copy, stage an updated ASAR with `prepare.patch_asar(existing_asa
 
 ```powershell
 python -m unittest -v test_vault.py test_transition.py test_worker.py
-node --test test-main.cjs test-limits.cjs test-account-order.cjs
+node --test test-*.cjs
 ```
 
 Tests use fictional credentials. After installation, open the shortcut and check existing projects and chats, account list, limits, and switching between your own sign-ins. The owner must be present for the first real sign-in and switch check.
