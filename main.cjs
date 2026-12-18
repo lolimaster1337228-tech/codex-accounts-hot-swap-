@@ -23,23 +23,38 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const readSettings=async()=>autoSwap.settings(await fs.readFile(settingsPath,'utf8').then(JSON.parse).catch(()=>({})));
   let latestNativeUsage = null;
   let verifiedCurrent=null,fastBusy=false,nextFastAt=0,fastFailures=0;
+  const bounded=(promise,ms=8000)=>new Promise((resolve,reject)=>{
+    const timer=setTimeout(()=>reject(new Error('quota-timeout')),ms);
+    Promise.resolve(promise).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+  });
   async function fastActiveRefresh() {
-    if(fastBusy||refreshing||busy||Date.now()<nextFastAt||!verifiedCurrent)return;
+    if(fastBusy||refreshing||busy||Date.now()<nextFastAt)return;
     const rule=await readSettings();if(!rule.enabled)return;
     fastBusy=true;
     try {
-      const response=await getConnection().sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true},undefined,{timeoutMs:4000});
+      const connection=getConnection();
+      if(!verifiedCurrent){
+        const stored=await vault('current');
+        const account=await bounded(connection.sendAppServerRequest('account/read',{refreshToken:false}));
+        if(!stored.current||account?.account?.email?.toLowerCase()!==stored.current.email.toLowerCase())throw new Error('account-not-ready');
+        verifiedCurrent=stored.current;
+      }
+      const response=await bounded(connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true}));
       const usage=limits.snapshot({...response,accountId:verifiedCurrent.accountId},verifiedCurrent.accountId);
       if(!usage)throw new Error('Missing quota');
       await vault('usage',{id:verifiedCurrent.id,usage});
-      fastFailures=0;
+      fastFailures=0;nextFastAt=0;
+      await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:true,windows:limits.project(usage).windows}));
       for(const window of BrowserWindow.getAllWindows())try{window.webContents.send('ca2:limitsUpdated');}catch{}
       const projected=limits.project(usage);
       if(projected.windows.some(w=>w.durationMins===rule.triggerWindow&&!w.estimated&&w.remainingPercent<=rule.threshold)) {
         // Refresh candidates only when the active threshold is reached.
         fastBusy=false;await refreshLimitsInBackground();
       }
-    } catch {fastFailures++;nextFastAt=Date.now()+Math.min(300000,5000*2**Math.min(fastFailures,6));}
+    } catch {fastFailures++;verifiedCurrent=null;nextFastAt=Date.now()+Math.min(60000,5000*2**Math.min(fastFailures,4));
+      await fs.mkdir(root,{recursive:true});
+      await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:false,failures:fastFailures,retryAt:nextFastAt}));
+    }
     finally {fastBusy=false;}
   }
   function observeNativeUsage() {
