@@ -25,6 +25,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
 
   let verifiedCurrent=null,fastBusy=false,nextFastAt=0,fastFailures=0;
   let activeSnapshot=null,lastSavedAt=0,lastSavedValue='',lastCandidatesAt=0,lastDecisionAt=0;
+  const errorKind=error=>error?.message==='quota-timeout'?'timeout':Number.isInteger(error?.code)?`rpc-${error.code}`:error?.code==='ETIMEDOUT'?'network-timeout':'request-failed';
   const bounded=(promise,ms=8000)=>new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error('quota-timeout')),ms);
     Promise.resolve(promise).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
@@ -32,7 +33,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   async function fastActiveRefresh() {
     if(fastBusy||refreshing||busy||Date.now()<nextFastAt)return;
     fastBusy=true;
-    let stage='settings';
+    let stage='settings';const startedAt=Date.now();
     try {
       const rule=await readSettings();if(!rule.enabled)return;
       stage='connection';
@@ -63,9 +64,9 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
         // Refresh candidates only when the active threshold is reached.
         if(Date.now()-lastDecisionAt>=30000){lastDecisionAt=Date.now();fastBusy=false;await refreshLimitsInBackground();}
       }
-    } catch {fastFailures++;verifiedCurrent=null;nextFastAt=Date.now()+Math.min(60000,5000*2**Math.min(fastFailures,4));
+    } catch(error) {fastFailures++;verifiedCurrent=null;nextFastAt=Date.now()+Math.min(60000,5000*2**Math.min(fastFailures,4));
       await fs.mkdir(root,{recursive:true});
-      await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:false,stage,failures:fastFailures,retryAt:nextFastAt}));
+      await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:false,stage,errorKind:errorKind(error),durationMs:Date.now()-startedAt,failures:fastFailures,retryAt:nextFastAt}));
     }
     finally {
       fastBusy=false;
@@ -124,7 +125,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
       }
       if (!busy) {
         const data=await vault('list');
-        for(const account of data.accounts)account.usage=limits.project(account.usage);
+        for(const account of data.accounts)account.usage=limits.project(account.active&&activeSnapshot?.id===account.id?activeSnapshot.usage:account.usage);
         const rule=await readSettings();
         const id=autoSwap.choose(data.accounts,rule);
         const active=data.accounts.find(account=>account.active);

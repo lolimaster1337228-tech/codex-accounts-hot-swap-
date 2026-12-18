@@ -5,20 +5,21 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 
-function harness(confirm=0,files=null){
+function harness(confirm=0,files=null,options={}){
   const handlers=new Map(),calls=[],launches=[],timers=[];let confirmations=0;
   const electron={
     app:{on(){}},
-    BrowserWindow:{getAllWindows:()=>[],fromWebContents:()=>null},
+    BrowserWindow:{getAllWindows:()=>options.windows??[],fromWebContents:()=>null},
     ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},
     dialog:{showMessageBox:async()=>{confirmations++;return {response:confirm}}},
   };
   const childProcess={spawn:(executable,args)=>{
     launches.push({executable,args});
     const child=new EventEmitter();child.stdout=new EventEmitter();child.stdin=new EventEmitter();child.kill=()=>{};
+    child.unref=()=>{};
     child.stdin.end=text=>{
       const request=JSON.parse(text);calls.push(request.action);
-      const result=request.action==='list'?{remember:true,accounts:[{id:'a'.repeat(64),email:'test@example.test'}]}:{ok:true};
+      const result=options.vault?options.vault(request):request.action==='list'?{remember:true,accounts:[{id:'a'.repeat(64),email:'test@example.test'}]}:{ok:true};
       queueMicrotask(()=>{child.stdout.emit('data',JSON.stringify(result));child.emit('close',0)});
     };
     return child;
@@ -28,7 +29,7 @@ function harness(confirm=0,files=null){
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},
     setInterval:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearInterval:()=>{},console,URL};
   vm.runInNewContext(fs.readFileSync(require.resolve('./main.cjs'),'utf8'),context);
-  context.module.exports.install({getConnection:()=>{throw new Error('No live connection in tests')},home:'C:\\test-only'});
+  context.module.exports.install({getConnection:options.getConnection??(()=>{throw new Error('No live connection in tests')}),home:'C:\\test-only'});
   const frame={url:'app://-/index.html'},event={senderFrame:frame,sender:{mainFrame:frame}};
   return {handlers,calls,launches,timers,event,confirmations:()=>confirmations};
 }
@@ -43,10 +44,44 @@ test('opening uses cached data while a 15-minute background timer refreshes quot
   assert.ok(h.calls.includes('refresh_usage'));
 });
 
+test('active poll saves current server usage and exposes it in cached list',async()=>{
+ const records=[];const id='a'.repeat(64);
+ const current={id,email:'test@example.test',accountId:'account-a'};
+ const files={readFile:async()=>' {"enabled":true,"threshold":3}',mkdir:async()=>{},writeFile:async(_,data)=>records.push(JSON.parse(data))};
+ const h=harness(0,files,{getConnection:()=>({sendAppServerRequest:async method=>method==='account/read'?{account:{type:'chatgpt',email:current.email}}:{rateLimits:{primary:{usedPercent:88,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600}}}}),vault:req=>req.action==='current'?{current}:req.action==='list'?{accounts:[{id,email:current.email,active:true}]}:{ok:true}});
+ h.timers.find(t=>t.delay===5000).fn();
+ await new Promise(resolve=>setImmediate(resolve));
+ const data=await h.handlers.get('ca2:list')(h.event);
+ assert.equal(data.accounts[0].usage.windows[0].remainingPercent,12);
+ assert.equal(records.find(record=>record.ok===true)?.windows[0].remainingPercent,12);
+ assert.equal(h.calls.filter(action=>action==='refresh_usage').length,0);
+});
+
 test('foreign renderer cannot read accounts or change preferences',async()=>{
   const h=harness();h.event.senderFrame.url='https://example.test/';
   await assert.rejects(h.handlers.get('ca2:list')(h.event),/Untrusted/);
   assert.deepEqual(h.calls,[]);
+});
+
+for(const running of [false,true])test(`threshold selects account and ${running?'defers for running task':'prepares restart for idle task'}`,async()=>{
+ const records=[];const current={id:'a'.repeat(64),email:'test@example.test',accountId:'account-a'};
+ const usage=used=>({fetchedAt:Date.now(),primary:{usedPercent:used,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600},secondary:{usedPercent:10,windowDurationMins:10080,resetsAt:Math.floor(Date.now()/1000)+86400}});
+ const accounts=[{...current,active:true,usage:usage(99)},{id:'b'.repeat(64),email:'other@example.test',active:false,usage:usage(10)}];
+ const connection={sendAppServerRequest:async method=>{
+  if(method==='account/read')return {account:{type:'chatgpt',email:current.email}};
+  if(method==='account/rateLimits/read')return {rateLimits:{primary:usage(99).primary,secondary:usage(99).secondary}};
+  if(method==='thread/loaded/list')return {data:['thread-a']};
+  if(method==='thread/read')return {thread:{status:{type:running?'active':'idle'}}};
+  throw new Error('Unexpected request');
+ }};
+ const files={readFile:async name=>name.endsWith('config.toml')?'':'{"enabled":true,"threshold":3}',mkdir:async()=>{},access:async()=>{},writeFile:async(name,data)=>records.push({name,data:JSON.parse(data)})};
+ const h=harness(0,files,{getConnection:()=>connection,windows:[{webContents:{getURL:()=> 'app://-/index.html',send(){},on(){},isLoading:()=>true}}],vault:req=>req.action==='current'?{current}:req.action==='list'?{accounts:structuredClone(accounts)}:{ok:true}});
+ h.timers.find(timer=>timer.delay===3000).fn();
+ await new Promise(resolve=>setImmediate(resolve));
+ const request=records.find(record=>record.name.endsWith('request.json'));
+ assert.equal(Boolean(request),!running);
+ if(!running){assert.equal(request.data.id,'b'.repeat(64));assert.ok(h.timers.some(timer=>timer.delay===150));}
+ else assert.ok(records.some(record=>record.data.reason==='running-task'));
 });
 
 test('subframe on a trusted origin is rejected',async()=>{
