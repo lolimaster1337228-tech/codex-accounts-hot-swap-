@@ -7,3 +7,8 @@ test('running turns and active threads block switching',async()=>{
  assert.equal(await hasRunningTasks(connection({turns:[],status:{type:'active'}})),true);
 });
 test('unknown state blocks switching rather than interrupting work',async()=>assert.equal(await hasRunningTasks(connection(null)),true));
+test('task checks never request turn histories',async()=>{
+ const calls=[];
+ await hasRunningTasks({sendAppServerRequest:async(method,params)=>{calls.push({method,params});return method==='thread/loaded/list'?{data:['a']}:{thread:{status:{type:'idle'}}};}});
+ assert.equal(calls[1].params.includeTurns,false);
+});

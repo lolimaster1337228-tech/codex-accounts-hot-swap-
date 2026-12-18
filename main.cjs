@@ -18,11 +18,13 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const helpers = path.join(process.resourcesPath, 'account-manager-v2');
   const common = {auth:path.join(home,'auth.json'),vault:path.join(root,'accounts.dpapi'),recovery:path.join(root,'recovery.dpapi')};
   let busy = false;
+  let autoSaveRestored=false;
   let refreshing = null, fullPending=false, quitting=false;
   const settingsPath=path.join(root,'auto-swap.json');
   const readSettings=async()=>autoSwap.settings(await fs.readFile(settingsPath,'utf8').then(JSON.parse).catch(()=>({})));
 
   let verifiedCurrent=null,fastBusy=false,nextFastAt=0,fastFailures=0;
+  let activeSnapshot=null,lastSavedAt=0,lastSavedValue='',lastCandidatesAt=0,lastDecisionAt=0;
   const bounded=(promise,ms=8000)=>new Promise((resolve,reject)=>{
     const timer=setTimeout(()=>reject(new Error('quota-timeout')),ms);
     Promise.resolve(promise).then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
@@ -47,14 +49,19 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
       const usage=limits.snapshot(response,verifiedCurrent.accountId);
       if(!usage)throw new Error('Missing quota');
       stage='cache-write';
-      await vault('usage',{id:verifiedCurrent.id,usage});
+      activeSnapshot={id:verifiedCurrent.id,usage};
+      const signature=JSON.stringify({...usage,fetchedAt:0});
+      if(signature!==lastSavedValue||Date.now()-lastSavedAt>=60000){
+        await vault('usage',{id:verifiedCurrent.id,usage});
+        lastSavedValue=signature;lastSavedAt=Date.now();
+      }
       fastFailures=0;nextFastAt=0;
       await fs.writeFile(path.join(root,'active-poll-status.json'),JSON.stringify({checkedAt:Date.now(),ok:true,windows:limits.project(usage).windows}));
       for(const window of BrowserWindow.getAllWindows())try{window.webContents.send('ca2:limitsUpdated');}catch{}
       const projected=limits.project(usage);
       if(projected.windows.some(w=>w.durationMins===rule.triggerWindow&&!w.estimated&&w.remainingPercent<=rule.threshold)) {
         // Refresh candidates only when the active threshold is reached.
-        fastBusy=false;await refreshLimitsInBackground();
+        if(Date.now()-lastDecisionAt>=30000){lastDecisionAt=Date.now();fastBusy=false;await refreshLimitsInBackground();}
       }
     } catch {fastFailures++;verifiedCurrent=null;nextFastAt=Date.now()+Math.min(60000,5000*2**Math.min(fastFailures,4));
       await fs.mkdir(root,{recursive:true});
@@ -105,7 +112,10 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
         }
       } catch { /* An offline host keeps the last snapshot. */ }
 
-      try { await vault('refresh_usage'); } catch { /* Keep saved snapshots. */ }
+      if(Date.now()-lastCandidatesAt>=15*60*1000){
+        lastCandidatesAt=Date.now();
+        try { await vault('refresh_usage'); } catch { /* Keep saved snapshots. */ }
+      }
       for (const window of BrowserWindow.getAllWindows()) {
         try {
           if (new URL(window.webContents.getURL()).protocol === 'app:')
@@ -179,9 +189,9 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     return {restarting:true};
   }
   handle('list',async()=>{
-    await vault('remember',{remember:true});
+    if(!autoSaveRestored){await vault('remember',{remember:true});autoSaveRestored=true;}
     const data = await vault('list');
-    for (const account of data.accounts) account.usage = limits.project(account.usage);
+    for (const account of data.accounts) account.usage = limits.project(account.active&&activeSnapshot?.id===account.id?activeSnapshot.usage:account.usage);
     data.accounts = sortAccounts(data.accounts);
     return data;
   });

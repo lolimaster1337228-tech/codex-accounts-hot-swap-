@@ -60,7 +60,12 @@
     else{open.hidden=true;open.style.display='none';}
   }
   placeButton();
-  const placementObserver=new MutationObserver(()=>{if(!document.contains(open))document.body.append(open);placeButton();});
+  let placementPending=false;
+  const placementObserver=new MutationObserver(()=>{
+    if(placementPending)return;
+    placementPending=true;
+    requestAnimationFrame(()=>{placementPending=false;if(!document.contains(open))document.body.append(open);placeButton();});
+  });
   placementObserver.observe(document.body,{childList:true,subtree:true});
   const rows = panel.querySelector('.rows'), status = panel.querySelector('.status');
   let busy = false, removing = null;
