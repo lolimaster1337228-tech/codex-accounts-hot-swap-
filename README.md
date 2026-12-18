@@ -63,6 +63,22 @@ shortcut. Verify startup. I will complete account sign-in myself.
 
 `prepare.py` checks module SHA-256 hashes and a unique hook location. Unknown builds are rejected. The prepared copy does not update with the Store app. Saved sessions can expire and require sign-in. Updating the ASAR integrity declaration in the copied EXE invalidates its original signature. The original installation is untouched.
 
+## Requirements
+
+To run the manager:
+
+- **Windows** with a compatible Codex Desktop installation — see the versions above.
+- **Python 3**, available as `python` on `PATH`. Only standard libraries are used; no pip packages are required.
+- **Windows PowerShell 5.1** — used for launching, shortcuts, and updates; normally included with Windows. PowerShell 7 does not replace it for these scripts.
+- **An existing local Codex profile with a completed sign-in** — to launch with existing chats and projects.
+
+For agent installation and verification, also provide:
+
+- **Git** — to clone the repository; unnecessary if downloading a ZIP.
+- **Node.js** — to run JavaScript tests. A separate Node.js installation is not needed to run the installed manager: its JavaScript runs inside Codex/Electron.
+
+Check the tools with `python --version`, `powershell.exe -NoProfile -Command "$PSVersionTable.PSVersion"`, `git --version`, and `node --version`.
+
 ## Installation
 
 Close Codex Desktop. Clone this repository and run from its directory:
