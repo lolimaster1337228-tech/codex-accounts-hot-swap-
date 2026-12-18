@@ -10,10 +10,10 @@ import sys
 
 SOURCE = None
 HERE = Path(__file__).resolve().parent
-CHUNK = '.vite/build/early-bootstrap-916-47f4a741fd176386.js'
-EXPECTED = '04244e8b0da67759f58c19c894dc96c2b55b1d9656b0340b5918a30168879c03'
+CHUNK = '.vite/build/early-bootstrap-134-97e327d8de95d3cf.js'
+EXPECTED = '54bf97460f0b2c79f30e4a1ae57fedb0d20937c775f535fe2828f4e9af18a51b'
 PRELOAD = '.vite/build/preload.js'
-EXPECTED_PRELOAD = '31ed590aefeb821468617ff1ea47cebfe2e98b434918421993e2d49694c938ce'
+EXPECTED_PRELOAD = '21fff623bb766b7313c94ed0e7b3db13d2c138c404f7ae4fbfc34cbd8996027d'
 FILES = ['main.cjs', 'preload.cjs', 'panel.js', 'limits.cjs', 'account-order.cjs', 'auto-swap.cjs']
 HELPERS = ['vault.py', 'worker.py', 'transition.py']
 
@@ -74,10 +74,10 @@ def patch_asar(source, destination, update_existing=False):
             chunk, preload = read(CHUNK), read(PRELOAD)
             if sha(chunk) != EXPECTED or sha(preload) != EXPECTED_PRELOAD:
                 raise ValueError('Unknown app build; no patch applied')
-            anchor = b'let C=this.createAppServerConnection(oI.n);'
+            anchor = b'let E=this.createAppServerConnection("local");'
             if chunk.count(anchor) != 1:
                 raise ValueError('Startup hook is not unique')
-            replacement = anchor + ('require("./account-manager-v2/main.cjs").install({getConnection:()=>C,python:' + json.dumps(sys.executable) + '});').encode()
+            replacement = anchor + ('require("./account-manager-v2/main.cjs").install({getConnection:()=>E,python:' + json.dumps(sys.executable) + '});').encode()
             replacements = {CHUNK: chunk.replace(anchor, replacement),
                             PRELOAD: preload + b'\n' + (HERE/'preload.cjs').read_bytes()}
         for name in FILES:
@@ -173,7 +173,7 @@ def prepare(destination, source):
         raise ValueError('Expected integrity declaration was not found exactly once')
     exe.write_bytes(data.replace(old_hash.encode(), new_hash.encode()))
     os.replace(patched, archive)
-    manifest = {'source': str(SOURCE), 'appVersion': '26.1120.50957',
+    manifest = {'source': str(SOURCE), 'appVersion': '26.1215.2850',
                 'sourceHeaderSha256': old_hash, 'patchedHeaderSha256': new_hash,
                 'status': 'prepared; runtime validation required',
                 'originalInstallationModified': False,

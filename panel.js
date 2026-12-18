@@ -55,10 +55,9 @@
     });
   }
   function placeButton() {
-    const usage=[...document.querySelectorAll('button')].find(button=>button!==open&&/^(Использование|Usage)$/i.test((button.getAttribute('aria-label')||button.textContent||'').trim()));
-    const target=usage?.parentElement;
-    if(target){if(open.parentElement!==target||open.nextElementSibling!==usage)target.insertBefore(open,usage);open.classList.remove('ca-floating');open.style.width=usage.getBoundingClientRect().width+'px';open.style.height=usage.getBoundingClientRect().height+'px';}
-    else{open.classList.add('ca-floating');}
+    const mini=[...document.querySelectorAll('[role="menuitem"],button')].find(item=>item!==open&&/^(Показать Mini|Show Mini)/i.test((item.textContent||'').trim()));
+    if(mini){if(open.parentElement!==mini.parentElement||open.nextElementSibling!==mini)mini.parentElement.insertBefore(open,mini);open.hidden=false;open.setAttribute('role','menuitem');open.style.cssText='display:flex;align-items:center;gap:8px;width:100%;height:30px;border-radius:5px;padding:4px 8px;justify-content:flex-start';if(!open.querySelector('span')){const label=document.createElement('span');label.textContent=t('Аккаунты','Accounts');open.append(label);}}
+    else{open.hidden=true;open.style.display='none';}
   }
   placeButton();
   const placementObserver=new MutationObserver(()=>{if(!document.contains(open))document.body.append(open);placeButton();});
