@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from vault import Vault, identity, atomic_write, protect, execute
 
 
@@ -14,6 +15,27 @@ def fixture(subject='user-a', refresh='refresh-a'):
 
 
 class VaultTests(unittest.TestCase):
+    def test_active_usage_reads_server_without_modifying_login(self):
+        auth = self.file.parent/'auth.json'
+        auth.write_bytes(fixture())
+        request = dict(action='active_usage', auth=str(auth), vault=str(self.file))
+        payload = {'account_id':'workspace-a','rate_limit':{'allowed':True,
+                   'primary_window':{'used_percent':97,'limit_window_seconds':18000,'reset_at':1800000000}}}
+        with patch('vault.fetch_usage', return_value=payload):
+            result = execute(request)
+        self.assertEqual(result['usage']['primary']['usedPercent'],97)
+        self.assertEqual(auth.read_bytes(),fixture())
+        self.assertFalse(self.file.exists())
+
+    def test_active_usage_rejects_login_changed_during_request(self):
+        auth = self.file.parent/'auth.json'
+        auth.write_bytes(fixture())
+        def changed(*args):
+            auth.write_bytes(fixture('changed'))
+            return {'account_id':'workspace-a'}
+        with patch('vault.fetch_usage', side_effect=changed), self.assertRaises(ValueError):
+            execute(dict(action='active_usage', auth=str(auth), vault=str(self.file)))
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
