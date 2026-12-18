@@ -22,6 +22,26 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const settingsPath=path.join(root,'auto-swap.json');
   const readSettings=async()=>autoSwap.settings(await fs.readFile(settingsPath,'utf8').then(JSON.parse).catch(()=>({})));
   let latestNativeUsage = null;
+  let verifiedCurrent=null,fastBusy=false,nextFastAt=0,fastFailures=0;
+  async function fastActiveRefresh() {
+    if(fastBusy||refreshing||busy||Date.now()<nextFastAt||!verifiedCurrent)return;
+    const rule=await readSettings();if(!rule.enabled)return;
+    fastBusy=true;
+    try {
+      const response=await getConnection().sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true},undefined,{timeoutMs:4000});
+      const usage=limits.snapshot({...response,accountId:verifiedCurrent.accountId},verifiedCurrent.accountId);
+      if(!usage)throw new Error('Missing quota');
+      await vault('usage',{id:verifiedCurrent.id,usage});
+      fastFailures=0;
+      for(const window of BrowserWindow.getAllWindows())try{window.webContents.send('ca2:limitsUpdated');}catch{}
+      const projected=limits.project(usage);
+      if(projected.windows.some(w=>w.durationMins===rule.triggerWindow&&!w.estimated&&w.remainingPercent<=rule.threshold)) {
+        // Refresh candidates only when the active threshold is reached.
+        fastBusy=false;await refreshLimitsInBackground();
+      }
+    } catch {fastFailures++;nextFastAt=Date.now()+Math.min(300000,5000*2**Math.min(fastFailures,6));}
+    finally {fastBusy=false;}
+  }
   function observeNativeUsage() {
     let connection; try { connection = getConnection(); } catch { return; }
     if (!connection || connection.__caUsageObserved) return;
@@ -75,6 +95,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
         const account = await connection.sendAppServerRequest('account/read',{refreshToken:false});
         if (before.current && account?.account?.type === 'chatgpt' &&
             account.account.email.toLowerCase() === before.current.email.toLowerCase()) {
+          verifiedCurrent=before.current;
           const response = await connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true});
           latestNativeUsage = {response:{...response,accountId:before.current.accountId},fetchedAt:Date.now()};
         }
@@ -103,7 +124,8 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const firstRefresh = setTimeout(() => { void refreshLimitsInBackground().catch(()=>{}); }, 3000);
   observeNativeUsage();
   const refreshTimer = setInterval(() => { void refreshLimitsInBackground().catch(()=>{}); }, 15 * 60 * 1000);
-  app.on('before-quit', () => { clearTimeout(firstRefresh); clearInterval(refreshTimer); });
+  const activeTimer=setInterval(()=>{void fastActiveRefresh().catch(()=>{});},5000);
+  app.on('before-quit', () => { clearTimeout(firstRefresh); clearInterval(refreshTimer);clearInterval(activeTimer); });
   async function restart(event, action, id, automatic=false) {
     if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
     const remember=true;

@@ -35,7 +35,7 @@ function harness(confirm=0){
 
 test('opening uses cached data while a 15-minute background timer refreshes quotas',async()=>{
   const h=harness();
-  assert.deepEqual(h.timers.map(timer=>timer.delay),[3000,15*60*1000]);
+  assert.deepEqual(h.timers.map(timer=>timer.delay),[3000,15*60*1000,5000]);
   await h.handlers.get('ca2:list')(h.event);
   assert.deepEqual(h.calls,['remember','list']);
   h.timers[1].fn();
