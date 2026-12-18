@@ -16,6 +16,22 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const helpers = path.join(process.resourcesPath, 'account-manager-v2');
   const common = {auth:path.join(home,'auth.json'),vault:path.join(root,'accounts.dpapi'),recovery:path.join(root,'recovery.dpapi')};
   let busy = false;
+  let refreshing = null;
+  let latestNativeUsage = null;
+  function observeNativeUsage() {
+    let connection; try { connection = getConnection(); } catch { return; }
+    if (!connection || connection.__caUsageObserved) return;
+    const original = connection.sendAppServerRequest;
+    connection.sendAppServerRequest = async function(method, ...args) {
+      const response = await original.call(this, method, ...args);
+      if (method === 'account/rateLimits/read') {
+        latestNativeUsage = {response, fetchedAt:Date.now()};
+        void captureUsage().catch(()=>{});
+      }
+      return response;
+    };
+    connection.__caUsageObserved = true;
+  }
   function trusted(event) {
     if (event.senderFrame !== event.sender.mainFrame) return false;
     try {const u = new URL(event.senderFrame.url);return u.protocol === 'app:' && u.host === '-' && u.pathname === '/index.html';}
@@ -41,17 +57,33 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   async function captureUsage() {
     const stored = await vault('current');
     if (!stored.current) return false;
-    const connection = getConnection();
-    const before = await connection.sendAppServerRequest('account/read',{refreshToken:false});
-    if (before?.account?.type !== 'chatgpt' || before.account.email.toLowerCase() !== stored.current.email.toLowerCase()) return false;
-    const response = await connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true});
-    const usage = limits.snapshot(response,stored.current.accountId);
+    if (!latestNativeUsage) return false;
+    const usage = limits.snapshot(latestNativeUsage.response,stored.current.accountId,latestNativeUsage.fetchedAt);
     if (!usage) return false;
     const after = await vault('current');
     if (after.current?.id !== stored.current.id) return false;
     await vault('usage',{id:stored.current.id,usage});
     return true;
   }
+  async function refreshLimitsInBackground() {
+    observeNativeUsage();
+    if (refreshing || busy) return refreshing;
+    refreshing = (async () => {
+      try { await captureUsage(); } catch { /* Keep the last active snapshot. */ }
+      try { await vault('refresh_usage'); } catch { /* Keep saved snapshots. */ }
+      for (const window of BrowserWindow.getAllWindows()) {
+        try {
+          if (new URL(window.webContents.getURL()).protocol === 'app:')
+            window.webContents.send('ca2:limitsUpdated');
+        } catch { /* Ignore windows that are navigating or closing. */ }
+      }
+    })();
+    try { await refreshing; } finally { refreshing = null; }
+  }
+  const firstRefresh = setTimeout(() => { void refreshLimitsInBackground(); }, 3000);
+  observeNativeUsage();
+  const refreshTimer = setInterval(() => { void refreshLimitsInBackground(); }, 15 * 60 * 1000);
+  app.on('before-quit', () => { clearTimeout(firstRefresh); clearInterval(refreshTimer); });
   async function restart(event, action, id) {
     if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
     const remember=true;
@@ -102,13 +134,6 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     for (const account of data.accounts) account.usage = limits.project(account.usage);
     data.accounts = sortAccounts(data.accounts);
     return data;
-  });
-  ipcMain.handle('ca2:refreshLimits',async event=>{
-    if (!trusted(event) || busy) return {updated:false};
-    let updated=false;
-    try { updated=await captureUsage(); } catch { /* Preserve active account snapshot. */ }
-    try { await vault('refresh_usage'); } catch { /* Preserve saved snapshots. */ }
-    return {updated};
   });
   handle('remove',async(event,id)=>{
     if(typeof id!=='string')throw new Error('Invalid account');

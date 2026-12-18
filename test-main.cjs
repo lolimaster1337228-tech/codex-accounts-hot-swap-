@@ -6,7 +6,7 @@ const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 
 function harness(confirm=0){
-  const handlers=new Map(),calls=[],launches=[];let confirmations=0;
+  const handlers=new Map(),calls=[],launches=[],timers=[];let confirmations=0;
   const electron={
     app:{on(){}},
     BrowserWindow:{getAllWindows:()=>[],fromWebContents:()=>null},
@@ -24,12 +24,24 @@ function harness(confirm=0){
     return child;
   }};
   const context={module:{exports:{}},exports:{},global:{},require:name=>name==='electron'?electron:name==='node:child_process'?childProcess:require(name),
-    __dirname:__dirname,process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},setTimeout,clearTimeout,console,URL};
+    __dirname:__dirname,process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},
+    setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},
+    setInterval:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearInterval:()=>{},console,URL};
   vm.runInNewContext(fs.readFileSync(require.resolve('./main.cjs'),'utf8'),context);
   context.module.exports.install({getConnection:()=>{throw new Error('No live connection in tests')},home:'C:\\test-only'});
   const frame={url:'app://-/index.html'},event={senderFrame:frame,sender:{mainFrame:frame}};
-  return {handlers,calls,launches,event,confirmations:()=>confirmations};
+  return {handlers,calls,launches,timers,event,confirmations:()=>confirmations};
 }
+
+test('opening uses cached data while a 15-minute background timer refreshes quotas',async()=>{
+  const h=harness();
+  assert.deepEqual(h.timers.map(timer=>timer.delay),[3000,15*60*1000]);
+  await h.handlers.get('ca2:list')(h.event);
+  assert.deepEqual(h.calls,['remember','list']);
+  h.timers[1].fn();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(h.calls.includes('refresh_usage'));
+});
 
 test('foreign renderer cannot read accounts or change preferences',async()=>{
   const h=harness();h.event.senderFrame.url='https://example.test/';

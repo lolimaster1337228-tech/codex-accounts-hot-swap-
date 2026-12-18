@@ -4,7 +4,7 @@
   contextBridge.exposeInMainWorld('codexAccounts',{
     nativeRemovalConfirmation:true,
     list:()=>ipcRenderer.invoke('ca2:list'),
-    refreshLimits:()=>ipcRenderer.invoke('ca2:refreshLimits'),
+    onLimitsUpdated:listener=>ipcRenderer.on('ca2:limitsUpdated',()=>listener()),
     switch:id=>ipcRenderer.invoke('ca2:switch',id),
     add:()=>ipcRenderer.invoke('ca2:add'),
     remove:id=>ipcRenderer.invoke('ca2:remove',id),
