@@ -3,6 +3,11 @@ const {choose,settings}=require('./auto-swap.cjs');
 const now=Date.now();
 const row=(id,five,week,active=false)=>({id,active,usage:{fetchedAt:now,windows:[{durationMins:300,remainingPercent:five},{durationMins:10080,remainingPercent:week}]}});
 const rows=[row('current',0,80,true),row('a',70,20),row('b',40,90)];
+test('compound priorities compare five-hour first and weekly on ties',()=>{
+ const rule={enabled:true,priorities:[{window:300,order:'highest'},{window:10080,order:'highest'}]};
+ assert.equal(choose([rows[0],row('a',70,20),row('b',70,90),row('c',60,100)],rule,now),'b');
+ assert.equal(choose([rows[0],row('a',80,20),row('b',70,90)],rule,now),'a');
+});
 test('disabled by default and triggers only at threshold',()=>{
  assert.equal(choose(rows,{},now),null);
  assert.equal(choose(rows,{enabled:true},now),'b');
