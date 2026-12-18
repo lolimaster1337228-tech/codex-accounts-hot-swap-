@@ -1,6 +1,15 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {sortAccounts}=require('./account-order.cjs');
+
+test('active account stays first regardless of remaining limits', () => {
+  const rows=[
+    {id:'high',usage:{fetchedAt:1,windows:[{remainingPercent:90}]}},
+    {id:'active',active:true,usage:{fetchedAt:1,windows:[{remainingPercent:0}]}},
+    {id:'low',usage:{fetchedAt:1,windows:[{remainingPercent:10}]}}
+  ];
+  assert.deepEqual(sortAccounts(rows).map(row=>row.id),['active','high','low']);
+});
 const now=1800000000000;
 function account(id, five, weekly, allowed=true){return {id,usage:{fetchedAt:now-60000,ordinaryUsageAllowed:allowed,windows:[{remainingPercent:five},{remainingPercent:weekly}]}};}
 

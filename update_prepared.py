@@ -72,14 +72,25 @@ def update(install_dir, staged, backup_dir):
 
 
 def launch_prepared(install_dir):
-    launcher = prepare.HERE / 'Launch-Shared-Profile.ps1'
-    if not launcher.is_file():
-        raise FileNotFoundError('Prepared launcher is missing')
-    subprocess.Popen(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
-                      '-File', str(launcher), '-InstallDir', str(install_dir)],
-                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL,
-                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+    install_dir = Path(install_dir).resolve()
+    exe = install_dir / 'app' / 'ChatGPT.exe'
+    home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+    if not exe.is_file() or not (home / 'state_5.sqlite').is_file():
+        raise FileNotFoundError('Prepared app or shared Codex profile is missing')
+    env = os.environ.copy()
+    env['CODEX_HOME'] = str(home)
+    child = subprocess.Popen([str(exe)], cwd=str(exe.parent), env=env,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+    for _ in range(20):
+        probe = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+            "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Where-Object { $_.ExecutablePath -eq $env:CA_EXE -and $_.CommandLine -notlike '*--type=*' } | Select-Object -ExpandProperty ProcessId | ConvertTo-Json -Compress"],
+            env=env | {'CA_EXE': str(exe)}, capture_output=True, text=True, check=True)
+        if probe.stdout.strip():
+            return json.loads(probe.stdout.strip())
+        time.sleep(1)
+    raise RuntimeError(f'Codex did not open after update (launcher exit code: {child.poll()})')
 
 
 if __name__ == '__main__':
@@ -98,7 +109,8 @@ if __name__ == '__main__':
                 result = update(args.install_dir, args.staged, args.backup_dir)
                 if args.launch:
                     print('Патч установлен. Запускаем обновлённый Codex…', flush=True)
-                    launch_prepared(args.install_dir)
+                    pid = launch_prepared(args.install_dir)
+                    print(f'Codex запущен (PID {pid}).', flush=True)
                 print('Обновление завершено.', flush=True)
                 print(json.dumps(result), flush=True)
                 if args.task_name:

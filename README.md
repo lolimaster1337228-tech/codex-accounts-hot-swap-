@@ -54,7 +54,7 @@ python install_portable.py --source "<installed Codex app directory>" --destinat
 
 The installer refuses unknown builds and existing destinations. After a failed install, remove only the newly created destination after verifying its path; the original app and regular profile are not modified.
 
-For a prepared copy, stage an updated ASAR with `prepare.patch_asar(existing_asar, staged_asar, update_existing=True)`, then run `Schedule-Prepared-Update.ps1 -InstallDir <prepared folder> -StagedArchive <staged ASAR> -BackupDir <new backup folder>`. The script immediately opens a visible console with instructions to close Codex using Ctrl+Q. It waits for all prepared-app processes to exit, updates the files, and launches the updated copy. On failure, the console stays open until Enter.
+For a prepared copy, stage an updated ASAR with `prepare.patch_asar(existing_asar, staged_asar, update_existing=True)`, then run `Schedule-Prepared-Update.ps1 -InstallDir <prepared folder> -StagedArchive <staged ASAR> -BackupDir <new backup folder> -AutoClose`. The runner shows its progress, closes the prepared Codex copy after five seconds, installs the update, and verifies that the updated app opens. Omit `-AutoClose` to close Codex yourself with Ctrl+Q. On failure, the console stays open until Enter.
 
 ## Verification
 

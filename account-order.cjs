@@ -19,7 +19,7 @@ function rank(account, now) {
 
 function sortAccounts(accounts, now = Date.now()) {
   return accounts.map((account, index) => ({account,index,rank:rank(account,now)}))
-    .sort((a,b) => a.rank.group-b.rank.group || b.rank.score-a.rank.score || a.index-b.index)
+    .sort((a,b) => Number(Boolean(b.account.active))-Number(Boolean(a.account.active)) || a.rank.group-b.rank.group || b.rank.score-a.rank.score || a.index-b.index)
     .map(item => item.account);
 }
 

@@ -130,10 +130,8 @@
     refresh().then(async()=>{
       if(!api.refreshLimits)return;
       status.textContent=t('Проверяем лимиты…','Checking limits…');
-      lock(true);
       try { await api.refreshLimits(); if(panel.open)await refresh(); }
       catch { status.textContent=t('Не удалось обновить лимиты. Показаны сохранённые значения.','Could not update limits. Showing saved values.'); }
-      finally { lock(false); }
     }).catch(()=>{status.textContent=t('Не удалось прочитать список аккаунтов.','Could not load accounts.');});
   };
 })();

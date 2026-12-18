@@ -103,7 +103,8 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     data.accounts = sortAccounts(data.accounts);
     return data;
   });
-  handle('refreshLimits',async()=>{
+  ipcMain.handle('ca2:refreshLimits',async event=>{
+    if (!trusted(event) || busy) return {updated:false};
     let updated=false;
     try { updated=await captureUsage(); } catch { /* Preserve active account snapshot. */ }
     try { await vault('refresh_usage'); } catch { /* Preserve saved snapshots. */ }

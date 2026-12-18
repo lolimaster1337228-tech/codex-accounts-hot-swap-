@@ -1,6 +1,7 @@
 ﻿param([Parameter(Mandatory=$true)][string]$InstallDir,
       [Parameter(Mandatory=$true)][string]$StagedArchive,
-      [Parameter(Mandatory=$true)][string]$BackupDir)
+      [Parameter(Mandatory=$true)][string]$BackupDir,
+      [switch]$AutoClose)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $MyInvocation.MyCommand.Path
 $python = (Get-Command python -ErrorAction Stop).Source
@@ -17,5 +18,6 @@ $arguments = @(
     '-StagedArchive', ('"' + [IO.Path]::GetFullPath($StagedArchive) + '"'),
     '-BackupDir', ('"' + [IO.Path]::GetFullPath($BackupDir) + '"')
 ) -join ' '
+if ($AutoClose) { $arguments += ' -AutoClose' }
 Start-Process -FilePath 'powershell.exe' -ArgumentList $arguments -WorkingDirectory $repo -WindowStyle Normal
 Write-Host 'Открыто окно обновления. Следуйте инструкциям в нём.'
