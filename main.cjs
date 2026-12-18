@@ -157,8 +157,9 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     // Account refresh is managed by Core. Snapshotting happens only AFTER all captured
     // processes exit, so their last refresh cannot overwrite the saved credentials.
     const connection=getConnection();
-    if(automatic && await hasRunningTasks(connection)) {
-      await fs.writeFile(path.join(root,'auto-swap-status.json'),JSON.stringify({checkedAt:Date.now(),reason:'running-task'}));
+    let taskReason;
+    if(automatic && await hasRunningTasks(connection,reason=>{taskReason=reason;})) {
+      await fs.writeFile(path.join(root,'auto-swap-status.json'),JSON.stringify({checkedAt:Date.now(),reason:'running-task',detail:taskReason}));
       return;
     }
     const loaded=automatic?{data:[]}:await connection.sendAppServerRequest('thread/loaded/list',{});

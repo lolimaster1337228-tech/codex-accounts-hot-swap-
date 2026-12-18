@@ -63,7 +63,7 @@ test('foreign renderer cannot read accounts or change preferences',async()=>{
   assert.deepEqual(h.calls,[]);
 });
 
-for(const running of [false,true])test(`threshold selects account and ${running?'defers for running task':'prepares restart for idle task'}`,async()=>{
+for(let running of [false,true])test(`threshold selects account and ${running?'defers for running task':'prepares restart for idle task'}`,async()=>{
  const records=[];const current={id:'a'.repeat(64),email:'test@example.test',accountId:'account-a'};
  const usage=used=>({fetchedAt:Date.now(),primary:{usedPercent:used,windowDurationMins:300,resetsAt:Math.floor(Date.now()/1000)+3600},secondary:{usedPercent:10,windowDurationMins:10080,resetsAt:Math.floor(Date.now()/1000)+86400}});
  const accounts=[{...current,active:true,usage:usage(99)},{id:'b'.repeat(64),email:'other@example.test',active:false,usage:usage(10)}];
@@ -81,7 +81,13 @@ for(const running of [false,true])test(`threshold selects account and ${running?
  const request=records.find(record=>record.name.endsWith('request.json'));
  assert.equal(Boolean(request),!running);
  if(!running){assert.equal(request.data.id,'b'.repeat(64));assert.ok(h.timers.some(timer=>timer.delay===150));}
- else assert.ok(records.some(record=>record.data.reason==='running-task'));
+ else {
+  assert.ok(records.some(record=>record.data.reason==='running-task'));
+  running=false;
+  h.timers.find(timer=>timer.delay===15*60*1000).fn();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(records.find(record=>record.name.endsWith('request.json'))?.data.id,'b'.repeat(64));
+ }
 });
 
 test('subframe on a trusted origin is rejected',async()=>{
