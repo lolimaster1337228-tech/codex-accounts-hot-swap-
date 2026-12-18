@@ -69,6 +69,16 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     observeNativeUsage();
     if (refreshing || busy) return refreshing;
     refreshing = (async () => {
+      try {
+        const connection = getConnection();
+        const before = await vault('current');
+        const account = await connection.sendAppServerRequest('account/read',{refreshToken:false});
+        if (before.current && account?.account?.type === 'chatgpt' &&
+            account.account.email.toLowerCase() === before.current.email.toLowerCase()) {
+          const response = await connection.sendAppServerRequest('account/rateLimits/read',{excludeResetCreditDetails:true});
+          latestNativeUsage = {response:{...response,accountId:before.current.accountId},fetchedAt:Date.now()};
+        }
+      } catch { /* An offline host keeps the last snapshot. */ }
       try { await captureUsage(); } catch { /* Keep the last active snapshot. */ }
       try { await vault('refresh_usage'); } catch { /* Keep saved snapshots. */ }
       for (const window of BrowserWindow.getAllWindows()) {
