@@ -173,7 +173,8 @@ def prepare(destination, source):
         raise ValueError('Expected integrity declaration was not found exactly once')
     exe.write_bytes(data.replace(old_hash.encode(), new_hash.encode()))
     os.replace(patched, archive)
-    manifest = {'source': str(SOURCE), 'appVersion': '26.1215.2850',
+    manifest = {'source': str(SOURCE), 'appVersion': '26.1215.22330',
+                'msixVersion': '26.1215.2850.0',
                 'sourceHeaderSha256': old_hash, 'patchedHeaderSha256': new_hash,
                 'status': 'prepared; runtime validation required',
                 'originalInstallationModified': False,

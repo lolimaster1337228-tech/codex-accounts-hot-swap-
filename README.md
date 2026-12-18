@@ -15,6 +15,8 @@
 
 A personal account manager for Codex Desktop on Windows. The installer creates a separate app copy and desktop shortcut. Existing local chats and projects use the shared `CODEX_HOME` or `%USERPROFILE%\.codex` profile.
 
+This tool is designed to optimize your workflow when you have multiple personal accounts: it keeps saved sign-ins, shows remaining limits, and selects the next account using your rules.
+
 ## Features
 
 | Feature | Behavior |
@@ -28,7 +30,7 @@ A personal account manager for Codex Desktop on Windows. The installer creates a
 
 ## Interface
 
-Previews are rendered from the current manager UI code. The `example.test` accounts and quota values are fictional.
+The settings preview is rendered from manager code. Menu and account previews are edited from app screenshots. All `example.test` accounts are fictional.
 
 Profile menu and account list in Russian and English. Edited from screenshots of the current app: personal data replaced and English labels translated.
 
@@ -92,6 +94,6 @@ Tests use fictional credentials. After installation, open the shortcut and check
 
 ## Source and data
 
-`install_portable.py` finds the app and creates the shortcut. `prepare.py` copies the app, validates hooks, and inserts the authored JS and helpers. `main.cjs`, `preload.cjs`, `panel.js`, `limits.cjs`, and `account-order.cjs` implement the interface and IPC. `vault.py`, `transition.py`, and `worker.py` handle encrypted storage and post-exit transitions. `AGENTS.md` guides adaptation to another machine or app version.
+`install_portable.py` finds the app and creates the shortcut. `prepare.py` copies the app, validates hooks, and inserts the authored JS and helpers. `main.cjs`, `preload.cjs`, `panel.js`, `limits.cjs`, and `account-order.cjs`, `auto-swap.cjs` implement the interface and IPC. `vault.py`, `transition.py`, and `worker.py` handle encrypted storage and post-exit transitions. `AGENTS.md` guides adaptation to another machine or app version.
 
 This repository contains no Codex EXE or ASAR, extracted vendor code, tokens, local databases, chats, or profile files. `.gitignore` excludes generated and sensitive files. Do not commit them.
