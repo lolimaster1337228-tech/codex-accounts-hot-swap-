@@ -24,7 +24,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   async function vault(action, params={}) {
     return new Promise((resolve,reject) => {
       const child=spawn(python,['-X','utf8',path.join(helpers,'vault.py')],{windowsHide:true,stdio:['pipe','pipe','ignore']});
-      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},10000);
+      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},action==='refresh_usage'?20000:10000);
       child.stdout.on('data',data=>{output+=data;if(output.length>1024*1024){child.kill();reject(new Error('Vault response too large'));}});
       child.on('error',()=>{clearTimeout(timeout);reject(new Error('Cannot start vault'));});
       child.on('close',code=>{clearTimeout(timeout);try {const result=JSON.parse(output);if(code!==0||result.error)throw new Error();resolve(result);}catch{reject(new Error('Cannot access account vault'));}});
@@ -98,13 +98,16 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   }
   handle('list',async()=>{
     await vault('remember',{remember:true});
-    let updated = false;
-    try { updated = await captureUsage(); } catch { /* Keep the last known limits offline. */ }
-    try { await vault('refresh_usage'); } catch { /* Keep prior snapshots for unavailable accounts. */ }
     const data = await vault('list');
     for (const account of data.accounts) account.usage = limits.project(account.usage);
     data.accounts = sortAccounts(data.accounts);
-    return {...data,usageUpdated:updated};
+    return data;
+  });
+  handle('refreshLimits',async()=>{
+    let updated=false;
+    try { updated=await captureUsage(); } catch { /* Preserve active account snapshot. */ }
+    try { await vault('refresh_usage'); } catch { /* Preserve saved snapshots. */ }
+    return {updated};
   });
   handle('remove',async(event,id)=>{
     if(typeof id!=='string')throw new Error('Invalid account');

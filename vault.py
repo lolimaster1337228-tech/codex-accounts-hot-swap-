@@ -11,6 +11,7 @@ import uuid
 import urllib.request
 import urllib.error
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 def protect(data, decrypt=False):
@@ -128,15 +129,13 @@ class Vault:
         fetch = fetch or fetch_usage
         value = self.load()
         updated = 0
-        for row in value['accounts']:
-            if row['id'] == active_id:
-                continue
+        def query(row):
             try:
                 if identity(json.dumps(row['auth']).encode())['id'] != row['id']:
-                    continue
+                    return None
                 payload = fetch(row['auth']['tokens']['access_token'], row['accountId'])
                 if payload.get('account_id') != row['accountId']:
-                    continue
+                    return None
                 limits = payload.get('rate_limit') or {}
                 def window(item):
                     if not isinstance(item, dict) or not isinstance(item.get('used_percent'), (int, float)):
@@ -145,13 +144,20 @@ class Vault:
                             'windowDurationMins': item.get('limit_window_seconds', 0) // 60 or None}
                 primary, secondary = window(limits.get('primary_window')), window(limits.get('secondary_window'))
                 if not primary and not secondary:
-                    continue
-                value.setdefault('usage', {})[row['id']] = {
+                    return None
+                return row['id'], {
                     'fetchedAt': int(time.time() * 1000), 'primary': primary, 'secondary': secondary,
                     'ordinaryUsageAllowed': (limits.get('rate_limit') or {}).get('allowed') if isinstance(limits.get('rate_limit'), dict) else None}
-                updated += 1
             except (KeyError, ValueError, TypeError, OSError, urllib.error.URLError):
-                continue
+                return None
+        rows = [row for row in value['accounts'] if row['id'] != active_id]
+        with ThreadPoolExecutor(max_workers=min(4, len(rows) or 1)) as pool:
+            for future in as_completed([pool.submit(query, row) for row in rows]):
+                result = future.result()
+                if result:
+                    key, usage = result
+                    value.setdefault('usage', {})[key] = usage
+                    updated += 1
         if updated:
             self.commit(value)
         return {'updated': updated}

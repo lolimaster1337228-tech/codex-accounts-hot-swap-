@@ -77,11 +77,17 @@ if __name__ == '__main__':
     parser.add_argument('--staged', type=Path, required=True)
     parser.add_argument('--backup-dir', type=Path, required=True)
     parser.add_argument('--wait', action='store_true', help='Wait until the prepared app is closed, then update')
+    parser.add_argument('--task-name', help='Scheduled task to remove after a successful update')
     args = parser.parse_args()
     if args.wait:
         while True:
             try:
                 print(json.dumps(update(args.install_dir, args.staged, args.backup_dir)))
+                if args.task_name:
+                    subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+                        'Unregister-ScheduledTask -TaskName $env:CA_UPDATE_TASK -Confirm:$false'],
+                        env=os.environ | {'CA_UPDATE_TASK': args.task_name}, check=False,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 break
             except RuntimeError as error:
                 if 'Close the prepared Codex copy' not in str(error):
