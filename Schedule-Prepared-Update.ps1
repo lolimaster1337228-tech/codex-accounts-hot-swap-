@@ -17,10 +17,10 @@ $arguments = @(
     '--install-dir', ('"' + [IO.Path]::GetFullPath($InstallDir) + '"'),
     '--staged', ('"' + [IO.Path]::GetFullPath($StagedArchive) + '"'),
     '--backup-dir', ('"' + [IO.Path]::GetFullPath($BackupDir) + '"'),
-    '--wait', '--task-name', $taskName
+    '--wait', '--launch', '--task-name', $taskName
 ) -join ' '
 $action = New-ScheduledTaskAction -Execute $python -Argument $arguments -WorkingDirectory $repo
 $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1)
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -RunLevel Limited | Out-Null
 Write-Host "Обновление поставлено в очередь: $taskName"
-Write-Host 'Закройте Codex полностью и запустите его снова через ярлык. Обновление выполнится после закрытия, без прерывания работающего клиента.'
+Write-Host 'Закройте Codex сочетанием клавиш Ctrl+Q. После обновления патча скрипт сам запустит обновлённую копию.'

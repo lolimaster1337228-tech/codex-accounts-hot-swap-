@@ -83,15 +83,17 @@ class VaultTests(unittest.TestCase):
         calls = []
         def fetch(token, account_id):
             calls.append(account_id)
-            return {'account_id': account_id, 'rate_limit': {'rate_limit': {'allowed': True},
-                'primary_window': {'used_percent': 17, 'resets_at': 1800000000, 'limit_window_seconds': 18000},
-                'secondary_window': {'used_percent': 33, 'resets_at': 1800100000, 'limit_window_seconds': 604800}}}
+            return {'account_id': account_id, 'rate_limit': {'allowed': True,
+                'primary_window': {'used_percent': 17, 'reset_at': 1800000000, 'limit_window_seconds': 18000},
+                'secondary_window': {'used_percent': 33, 'reset_at': 1800100000, 'limit_window_seconds': 604800}}}
         self.assertEqual(self.vault.refresh_usage(fetch, active['id']), {'updated': 1})
         self.assertEqual(calls, ['workspace-a'])
         usage = self.vault.load()['usage']
         self.assertNotIn(active['id'], usage)
         self.assertEqual(usage[inactive['id']]['primary']['usedPercent'], 17)
         self.assertEqual(usage[inactive['id']]['secondary']['windowDurationMins'], 10080)
+        self.assertEqual(usage[inactive['id']]['primary']['resetsAt'], 1800000000)
+        self.assertTrue(usage[inactive['id']]['ordinaryUsageAllowed'])
 
 
 if __name__ == '__main__':

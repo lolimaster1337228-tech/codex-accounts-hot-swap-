@@ -140,14 +140,14 @@ class Vault:
                 def window(item):
                     if not isinstance(item, dict) or not isinstance(item.get('used_percent'), (int, float)):
                         return None
-                    return {'usedPercent': item['used_percent'], 'resetsAt': item.get('resets_at'),
+                    return {'usedPercent': item['used_percent'], 'resetsAt': item.get('reset_at'),
                             'windowDurationMins': item.get('limit_window_seconds', 0) // 60 or None}
                 primary, secondary = window(limits.get('primary_window')), window(limits.get('secondary_window'))
                 if not primary and not secondary:
                     return None
                 return row['id'], {
                     'fetchedAt': int(time.time() * 1000), 'primary': primary, 'secondary': secondary,
-                    'ordinaryUsageAllowed': (limits.get('rate_limit') or {}).get('allowed') if isinstance(limits.get('rate_limit'), dict) else None}
+                    'ordinaryUsageAllowed': limits.get('allowed') if isinstance(limits.get('allowed'), bool) else None}
             except (KeyError, ValueError, TypeError, OSError, urllib.error.URLError):
                 return None
         rows = [row for row in value['accounts'] if row['id'] != active_id]

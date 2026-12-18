@@ -35,6 +35,13 @@
   const dateFormat = new Intl.DateTimeFormat(en?'en-US':'ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   const shortDateFormat = dateFormat;
   const quotaViews = [];
+  function untilReset(seconds) {
+    const minutes=Math.max(1,Math.ceil(seconds/60));
+    const days=Math.floor(minutes/1440),hours=Math.floor((minutes%1440)/60),mins=minutes%60;
+    if(days)return `${days} ${t('д','d')}${hours?` ${hours} ${t('ч','h')}`:''}`;
+    if(hours)return `${hours} ${t('ч','h')}${mins?` ${mins} ${t('мин','min')}`:''}`;
+    return `${mins} ${t('мин','min')}`;
+  }
   function drawQuota(node, usage) {
     node.replaceChildren();
     if (!usage?.windows?.length) { const unknown=document.createElement('small');unknown.textContent=t('Лимиты ещё не проверены','Limits not checked yet');node.append(unknown);return; }
@@ -50,13 +57,16 @@
       line.title=`${reset}\n${t('Проверено','Checked')} ${dateFormat.format(usage.fetchedAt)} ${t('МСК','MSK')}`;
       node.append(line);
     }
-    const pending=usage.windows.filter(window=>window.resetsAt != null && window.resetsAt*1000>Date.now());
-    if(pending.length){
-      const next=pending.reduce((earlier,window)=>window.resetsAt<earlier.resetsAt?window:earlier);
+    const primary=usage.windows.find(window=>window.durationMins===300||window.kind==='primary');
+    const secondary=usage.windows.find(window=>window.durationMins===10080||window.kind==='secondary');
+    const primaryRemaining=primary?.estimated || (primary?.resetsAt!=null && usage.fetchedAt<primary.resetsAt*1000 && Date.now()>=primary.resetsAt*1000) ? 100 : primary?.remainingPercent;
+    const preferred=primaryRemaining>=100?secondary:primary;
+    const next=[preferred,primary,secondary].find(window=>window?.resetsAt!=null&&window.resetsAt*1000>Date.now());
+    if(next){
       const reset=document.createElement('span');reset.className='quota-reset';
       const label=next.durationMins===300?t('5 ч','5 hr'):next.durationMins===10080?t('нед.','week'):t('лимита','limit');
-      reset.textContent=`${t('Сброс','Reset')} ${label}: ${shortDateFormat.format(next.resetsAt*1000)}`;
-      reset.title=t('Ближайший сброс · время МСК','Next reset · Moscow time');
+      reset.textContent=`${t('Сброс','Reset')} ${label} ${t('через','in')} ${untilReset(next.resetsAt-Date.now()/1000)}`;
+      reset.title=`${t('Сброс','Reset')} ${shortDateFormat.format(next.resetsAt*1000)} ${t('МСК','MSK')}`;
       node.append(reset);
     }
     const resetElapsed=usage.windows.some(window=>window.estimated || (window.resetsAt!=null && usage.fetchedAt<window.resetsAt*1000 && Date.now()>=window.resetsAt*1000));

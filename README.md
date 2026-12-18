@@ -28,6 +28,8 @@ Clicking it opens the centered account manager:
 
 ![Account manager window with fictional addresses](docs/images/en/accounts-window.png)
 
+Reset labels show time remaining. When the 5-hour balance reaches 100%, the label switches to the weekly reset if its time is known.
+
 ## Compatibility and limitations
 
 The patch is pinned to Codex Desktop internal version `26.1120.50957`. `prepare.py` checks SHA-256 hashes of two app modules and the hook location. For another build, an agent must inspect and adapt the hooks and verify behavior; merely replacing hashes is insufficient. Windows, an installed Codex Desktop app, Python 3, and Node.js for tests are required. Launching with local chats also requires an existing regular Codex profile.
@@ -52,7 +54,7 @@ python install_portable.py --source "<installed Codex app directory>" --destinat
 
 The installer refuses unknown builds and existing destinations. After a failed install, remove only the newly created destination after verifying its path; the original app and regular profile are not modified.
 
-For a prepared copy, stage an updated ASAR with `prepare.patch_asar(existing_asar, staged_asar, update_existing=True)`, then run `Schedule-Prepared-Update.ps1 -InstallDir <prepared folder> -StagedArchive <staged ASAR> -BackupDir <new backup folder>`. The script asks the user to close and reopen Codex and applies the update after all prepared-app processes exit.
+For a prepared copy, stage an updated ASAR with `prepare.patch_asar(existing_asar, staged_asar, update_existing=True)`, then run `Schedule-Prepared-Update.ps1 -InstallDir <prepared folder> -StagedArchive <staged ASAR> -BackupDir <new backup folder>`. The script asks the user to close Codex with Ctrl+Q, applies the update after all prepared-app processes exit, and launches the updated copy.
 
 ## Verification
 

@@ -65,7 +65,11 @@ def patch_asar(source, destination, update_existing=False):
         if update_existing:
             if '.vite/build/account-manager-v2/main.cjs' not in originals:
                 raise ValueError('Account manager is not installed in this archive')
-            replacements = {}
+            old_preload = read(PRELOAD)
+            marker = b"\n'use strict';\n(() => {\n  const {contextBridge,ipcRenderer}=require('electron');"
+            if old_preload.count(marker) != 1:
+                raise ValueError('Existing account-manager preload hook is not unique')
+            replacements = {PRELOAD: old_preload[:old_preload.index(marker)] + b'\n' + (HERE/'preload.cjs').read_bytes()}
         else:
             chunk, preload = read(CHUNK), read(PRELOAD)
             if sha(chunk) != EXPECTED or sha(preload) != EXPECTED_PRELOAD:
@@ -79,7 +83,7 @@ def patch_asar(source, destination, update_existing=False):
         for name in FILES:
             replacements['.vite/build/account-manager-v2/' + name] = (HERE/name).read_bytes()
         # A stale V8 cache must never execute instead of the modified source.
-        for name in (() if update_existing else (CHUNK + '.owl-cjs-cache', PRELOAD + '.owl-cjs-cache')):
+        for name in ((PRELOAD + '.owl-cjs-cache',) if update_existing else (CHUNK + '.owl-cjs-cache', PRELOAD + '.owl-cjs-cache')):
             parent = tree
             parts = name.split('/')
             for part in parts[:-1]:

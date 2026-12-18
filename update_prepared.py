@@ -71,6 +71,17 @@ def update(install_dir, staged, backup_dir):
     return {'installed': str(install_dir), 'backup': str(backup_dir)}
 
 
+def launch_prepared(install_dir):
+    launcher = prepare.HERE / 'Launch-Shared-Profile.ps1'
+    if not launcher.is_file():
+        raise FileNotFoundError('Prepared launcher is missing')
+    subprocess.Popen(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass',
+                      '-File', str(launcher), '-InstallDir', str(install_dir)],
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL,
+                     creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--install-dir', type=Path, required=True)
@@ -78,11 +89,15 @@ if __name__ == '__main__':
     parser.add_argument('--backup-dir', type=Path, required=True)
     parser.add_argument('--wait', action='store_true', help='Wait until the prepared app is closed, then update')
     parser.add_argument('--task-name', help='Scheduled task to remove after a successful update')
+    parser.add_argument('--launch', action='store_true', help='Launch the updated prepared app')
     args = parser.parse_args()
     if args.wait:
         while True:
             try:
-                print(json.dumps(update(args.install_dir, args.staged, args.backup_dir)))
+                result = update(args.install_dir, args.staged, args.backup_dir)
+                if args.launch:
+                    launch_prepared(args.install_dir)
+                print(json.dumps(result))
                 if args.task_name:
                     subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
                         'Unregister-ScheduledTask -TaskName $env:CA_UPDATE_TASK -Confirm:$false'],
@@ -94,4 +109,7 @@ if __name__ == '__main__':
                     raise
                 time.sleep(3)
     else:
-        print(json.dumps(update(args.install_dir, args.staged, args.backup_dir)))
+        result = update(args.install_dir, args.staged, args.backup_dir)
+        if args.launch:
+            launch_prepared(args.install_dir)
+        print(json.dumps(result))
