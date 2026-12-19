@@ -60,6 +60,7 @@ def run(request_path):
     request = json.loads(request_path.read_text(encoding='utf8'))
     root = request_path.parent
     handles_context = process_handles(capture_tree(int(request['parentPid'])))
+    stage = 'wait-exit'
     try:
         kernel, handles = next(handles_context)
         atomic_write(root/'ready', b'ready')
@@ -68,12 +69,26 @@ def run(request_path):
             if time.monotonic() > deadline:
                 raise RuntimeError('Codex is still running; no credentials changed')
             time.sleep(.2)
+        stage = 'handoff'
         transition(request)
-        subprocess.Popen([request['executable'], *request.get('args', [])],
-                         cwd=str(Path(request['executable']).parent), close_fds=True)
+        stage = 'launch'
+        for attempt in range(3):
+            child = subprocess.Popen([request['executable'], *request.get('args', [])],
+                         cwd=str(Path(request['executable']).parent), close_fds=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+            if Path(request['executable']).name.lower() != 'chatgpt.exe':
+                break
+            time.sleep(5)
+            if child.poll() is None:
+                break
+            if attempt == 2:
+                raise RuntimeError('App did not stay running')
+            time.sleep(2)
         atomic_write(root/'result.json', json.dumps({'ok': True, 'automatic': request.get('automatic', False)}).encode())
     except Exception:
         atomic_write(root/'result.json', json.dumps({'ok': False,
+            'stage': stage, 'automatic': request.get('automatic', False),
             'message': 'Переключение не завершено. Закройте Codex и используйте восстановление.'}, ensure_ascii=False).encode())
         raise
     finally:

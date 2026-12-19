@@ -19,6 +19,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const common = {auth:path.join(home,'auth.json'),vault:path.join(root,'accounts.dpapi'),recovery:path.join(root,'recovery.dpapi')};
   let busy = false;
   let autoSaveRestored=false;
+  let transitionPending=false;
   let refreshing = null, fullPending=false, quitting=false;
   const settingsPath=path.join(root,'auto-swap.json');
   const readSettings=async()=>autoSwap.settings(await fs.readFile(settingsPath,'utf8').then(JSON.parse).catch(()=>({})));
@@ -152,6 +153,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const activeTimer=setInterval(()=>{void fastActiveRefresh().catch(()=>{});},5000);
   app.on('before-quit', () => { quitting=true;clearTimeout(firstRefresh); clearInterval(refreshTimer);clearInterval(activeTimer); });
   async function restart(event, action, id, automatic=false) {
+    if(transitionPending)return {restarting:true};
     if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
     const remember=true;
     // Account refresh is managed by Core. Snapshotting happens only AFTER all captured
@@ -191,6 +193,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     if(!ready)throw new Error('Restart helper could not verify the process tree');
+    transitionPending=true;
     // app.quit honors normal before-quit cancellation. The worker changes nothing
     // if the app remains open, including when a task prevents shutdown.
     setTimeout(()=>automatic?app.exit(0):app.quit(),150);
