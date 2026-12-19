@@ -17,17 +17,23 @@ class WorkerTests(unittest.TestCase):
         rows = [dict(ProcessId=10, ParentProcessId=1, ExecutablePath=r'C:\fixture\app\ChatGPT.exe'),
                 dict(ProcessId=11, ParentProcessId=10, ExecutablePath=r'C:\fixture\app\resources\codex.exe'),
                 dict(ProcessId=12, ParentProcessId=10, ExecutablePath=r'C:\Windows\cmd.exe')]
-        with patch('worker.subprocess.run') as run:
-            run.return_value.stdout = json.dumps(rows)
+        with patch('worker.powershell_output', return_value=json.dumps(rows)):
             self.assertEqual(worker.capture_tree(10), {10,11})
 
     def test_window_probe_rejects_process_without_window(self):
-        with patch('worker.subprocess.run') as run:
-            run.return_value.returncode = 0
-            run.return_value.stdout = ''
+        with patch('worker.powershell_output') as output:
+            output.return_value = ''
             self.assertFalse(worker.app_window_running('fixture.exe'))
-            run.return_value.stdout = '42'
+            output.return_value = '42'
             self.assertTrue(worker.app_window_running('fixture.exe'))
+
+    def test_detached_powershell_uses_file_when_stdout_is_none(self):
+        from types import SimpleNamespace
+        def fake_run(*args, **kwargs):
+            Path(kwargs['env']['CA_WORKER_OUTPUT']).write_text('42', encoding='utf8')
+            return SimpleNamespace(returncode=0, stdout=None)
+        with patch('worker.subprocess.run', side_effect=fake_run):
+            self.assertEqual(worker.powershell_output('Write-Output 42'), '42')
 
     def test_launch_retries_when_window_missing_and_reports_success(self):
         from contextlib import nullcontext

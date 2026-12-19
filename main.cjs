@@ -150,7 +150,8 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   const firstRefresh = setTimeout(() => { void refreshLimitsInBackground().catch(()=>{}); }, 3000);
   const refreshTimer = setInterval(() => { void refreshLimitsInBackground().catch(()=>{}); }, 15 * 60 * 1000);
   const activeTimer=setInterval(()=>{void fastActiveRefresh().catch(()=>{});},5000);
-  app.on('before-quit', () => { quitting=true;clearTimeout(firstRefresh); clearInterval(refreshTimer);clearInterval(activeTimer); });
+  app.on('before-quit', () => { quitting=true; });
+  app.on('will-quit', () => { clearTimeout(firstRefresh);clearInterval(refreshTimer);clearInterval(activeTimer); });
   async function restart(event, action, id, automatic=false) {
     if(transitionPending)return {restarting:true};
     if(action==='switch'&&(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id)))throw new Error('Invalid request');
@@ -189,6 +190,10 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     let ready=false;
     for(let i=0;i<100&&!failed;i++){
       try{await fs.access(path.join(requestRoot,'ready'));ready=true;break;}catch{}
+      try{
+        const result=JSON.parse(await fs.readFile(path.join(requestRoot,'result.json'),'utf8'));
+        if(result.stage==='preflight')throw new Error(`Restart helper preflight: ${result.errorKind||'failed'}`);
+      }catch(error){if(error.code!=='ENOENT')throw error;}
       await new Promise(resolve=>setTimeout(resolve,100));
     }
     if(!ready)throw new Error('Restart helper could not verify the process tree');

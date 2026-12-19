@@ -6,9 +6,9 @@ const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
 
 function harness(confirm=0,files=null,options={}){
-  const handlers=new Map(),calls=[],launches=[],timers=[];let confirmations=0;
+  const handlers=new Map(),calls=[],launches=[],timers=[],events=new Map(),cleared=[];let confirmations=0;
   const electron={
-    app:{on(){}},
+    app:{on:(name,fn)=>events.set(name,fn)},
     BrowserWindow:{getAllWindows:()=>options.windows??[],fromWebContents:()=>null},
     ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},
     dialog:{showMessageBox:async()=>{confirmations++;return {response:confirm}}},
@@ -26,13 +26,21 @@ function harness(confirm=0,files=null,options={}){
   }};
   const context={module:{exports:{}},exports:{},global:{},require:name=>name==='node:fs/promises'&&files?files:name==='electron'?electron:name==='node:child_process'?childProcess:require(name),
     __dirname:__dirname,process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},
-    setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:()=>{},
-    setInterval:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearInterval:()=>{},console,URL};
+    setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:id=>cleared.push(id),
+    setInterval:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearInterval:id=>cleared.push(id),console,URL};
   vm.runInNewContext(fs.readFileSync(require.resolve('./main.cjs'),'utf8'),context);
   context.module.exports.install({getConnection:options.getConnection??(()=>{throw new Error('No live connection in tests')}),home:'C:\\test-only'});
   const frame={url:'app://-/index.html'},event={senderFrame:frame,sender:{mainFrame:frame}};
-  return {handlers,calls,launches,timers,event,confirmations:()=>confirmations};
+  return {handlers,calls,launches,timers,events,cleared,event,confirmations:()=>confirmations};
 }
+
+test('cancelled quit keeps quota polling timers alive',()=>{
+ const h=harness();
+ h.events.get('before-quit')();
+ assert.deepEqual(h.cleared,[]);
+ h.events.get('will-quit')();
+ assert.deepEqual(h.cleared,[1,2,3]);
+});
 
 test('opening uses cached data while a 15-minute background timer refreshes quotas',async()=>{
   const h=harness();

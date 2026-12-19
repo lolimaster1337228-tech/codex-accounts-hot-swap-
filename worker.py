@@ -9,16 +9,31 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import time
 from transition import transition
 from vault import atomic_write, vault_lock
 
 
+def powershell_output(script, env=None):
+    # A detached Windows process can lose captured stdout despite exit code 0.
+    # PowerShell writes directly to a temporary file instead of its console pipe.
+    with tempfile.TemporaryDirectory() as directory:
+        output = Path(directory)/'output.json'
+        command = f"{script} | Out-File -LiteralPath $env:CA_WORKER_OUTPUT -Encoding utf8"
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', command],
+                                env=(os.environ | (env or {}) | {'CA_WORKER_OUTPUT': str(output)}),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=15,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode:
+            raise RuntimeError('PowerShell process query failed')
+        return output.read_text(encoding='utf-8-sig') if output.exists() else ''
+
+
 def capture_tree(parent):
     script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath | ConvertTo-Json -Compress'
-    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
-                            capture_output=True, text=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
-    rows = json.loads(result.stdout)
+    rows = json.loads(powershell_output(script))
     parent_row = next((row for row in rows if int(row['ProcessId']) == parent), None)
     app_root = str(Path(parent_row['ExecutablePath']).parent).lower() if parent_row and parent_row.get('ExecutablePath') else None
     family = {parent}
@@ -40,11 +55,9 @@ def capture_tree(parent):
 
 
 def app_window_running(executable):
-    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-        'Get-Process | Where-Object { $_.Path -eq $env:CA_LAUNCH_EXE -and $_.MainWindowHandle -ne 0 } | Select-Object -ExpandProperty Id'],
-        env=os.environ | {'CA_LAUNCH_EXE': executable}, capture_output=True, text=True,
-        timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
-    return result.returncode == 0 and bool(result.stdout.strip())
+    return bool(powershell_output(
+        'Get-Process | Where-Object { $_.Path -eq $env:CA_LAUNCH_EXE -and $_.MainWindowHandle -ne 0 } | Select-Object -ExpandProperty Id',
+        {'CA_LAUNCH_EXE': executable}).strip())
 
 
 def process_handles(pids):
@@ -118,6 +131,15 @@ def run(request_path):
 if __name__ == '__main__':
     try:
         run(sys.argv[1])
-    except Exception:
-        # Deliberately omit exception details and credentials from all output.
+    except Exception as exc:
+        # A failure before the ready marker must also be visible to the caller.
+        # Keep paths, account details and exception text out of diagnostics.
+        try:
+            root = Path(sys.argv[1]).parent
+            if not (root/'result.json').exists():
+                atomic_write(root/'result.json', json.dumps({
+                    'ok': False, 'stage': 'preflight', 'errorKind': type(exc).__name__
+                }).encode())
+        except Exception:
+            pass
         sys.exit(1)
