@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {sortAccounts}=require('./account-order.cjs');
+const {sortAccounts}=require('../account-order.cjs');
 
 test('active account stays first regardless of remaining limits', () => {
   const rows=[

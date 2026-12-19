@@ -1,5 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
-const {choose,settings}=require('./auto-swap.cjs');
+const {choose,settings}=require('../auto-swap.cjs');
 const now=Date.now();
 const row=(id,five,week,active=false)=>({id,active,usage:{fetchedAt:now,windows:[{durationMins:300,remainingPercent:five},{durationMins:10080,remainingPercent:week}]}});
 const rows=[row('current',0,80,true),row('a',70,20),row('b',40,90)];

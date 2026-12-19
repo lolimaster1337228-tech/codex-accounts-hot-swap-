@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import prepare
+from worker import app_window_running, powershell_output
 
 
 def update(install_dir, staged, backup_dir):
@@ -30,9 +31,10 @@ def update(install_dir, staged, backup_dir):
     binary = exe.read_bytes()
     if binary.count(old_hash.encode()) != 1:
         raise ValueError('Executable integrity declaration differs')
-    process_paths = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-        "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Select-Object -ExpandProperty ExecutablePath | ConvertTo-Json -Compress"],
-        capture_output=True, text=True, check=True).stdout.strip()
+    process_paths = powershell_output(
+        "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" "
+        "| Select-Object -ExpandProperty ExecutablePath | ConvertTo-Json -Compress"
+    ).strip()
     running = json.loads(process_paths) if process_paths else []
     if running is None:
         running = []
@@ -83,12 +85,10 @@ def launch_prepared(install_dir):
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL,
                              creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
-    for _ in range(20):
-        probe = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
-            "Get-CimInstance Win32_Process -Filter \"Name='ChatGPT.exe'\" | Where-Object { $_.ExecutablePath -eq $env:CA_EXE -and $_.CommandLine -notlike '*--type=*' } | Select-Object -ExpandProperty ProcessId | ConvertTo-Json -Compress"],
-            env=env | {'CA_EXE': str(exe)}, capture_output=True, text=True, check=True)
-        if probe.stdout.strip():
-            return json.loads(probe.stdout.strip())
+    deadline = time.monotonic() + 40
+    while time.monotonic() < deadline:
+        if app_window_running(str(exe)):
+            return
         time.sleep(1)
     raise RuntimeError(f'Codex did not open after update (launcher exit code: {child.poll()})')
 
@@ -109,8 +109,8 @@ if __name__ == '__main__':
                 result = update(args.install_dir, args.staged, args.backup_dir)
                 if args.launch:
                     print('Патч установлен. Запускаем обновлённый Codex…', flush=True)
-                    pid = launch_prepared(args.install_dir)
-                    print(f'Codex запущен (PID {pid}).', flush=True)
+                    launch_prepared(args.install_dir)
+                    print('Окно Codex открыто.', flush=True)
                 print('Обновление завершено.', flush=True)
                 print(json.dumps(result), flush=True)
                 if args.task_name:

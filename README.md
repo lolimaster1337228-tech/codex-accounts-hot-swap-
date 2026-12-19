@@ -10,7 +10,7 @@
 
 </div>
 
-> **Adapted for app `26.1215.22330` · Windows MSIX `26.1215.2850.0`.**
+> **Adapted for app `26.1215.40051` · Windows MSIX `26.1215.4371.0`.**
 > The internal version is reported by the app updater; MSIX is the installed Windows package version. These are different identifiers for the same installation. Newer builds require compatibility checks.
 
 A personal account manager for Codex Desktop on Windows. The installer creates a separate app copy and desktop shortcut. Existing local chats and projects use the shared `CODEX_HOME` or `%USERPROFILE%\.codex` profile.
@@ -53,8 +53,8 @@ shortcut. Verify startup. I will complete account sign-in myself.
 
 | Component | Requirement |
 |---|---|
-| Internal app version | `26.1215.22330` |
-| Windows MSIX package | `26.1215.2850.0` |
+| Internal app version | `26.1215.40051` |
+| Windows MSIX package | `26.1215.4371.0` |
 | Environment | Windows, Python 3; Node.js for tests |
 
 `prepare.py` checks module SHA-256 hashes and a unique hook location. Unknown builds are rejected. The prepared copy does not update with the Store app. Saved sessions can expire and require sign-in. Updating the ASAR integrity declaration in the copied EXE invalidates its original signature. The original installation is untouched.
@@ -99,9 +99,11 @@ For a prepared copy, stage an updated ASAR with `prepare.patch_asar(existing_asa
 
 ## Verification
 
+Automated checks live in `tests/`. The public launch and update commands remain at the repository root, and `scripts/` contains the internal update runner.
+
 ```powershell
-python -m unittest -v test_vault.py test_transition.py test_worker.py
-node --test test-*.cjs
+python -m unittest discover -s tests -p 'test_*.py' -v
+node --test "tests/test-*.cjs"
 ```
 
 Tests use fictional credentials. After installation, open the shortcut and check existing projects and chats, account list, limits, and switching between your own sign-ins. The owner must be present for the first real sign-in and switch check.

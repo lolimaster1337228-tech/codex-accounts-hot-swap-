@@ -2,9 +2,10 @@
       [Parameter(Mandatory=$true)][string]$InstallDir,
       [Parameter(Mandatory=$true)][string]$StagedArchive,
       [Parameter(Mandatory=$true)][string]$BackupDir,
-      [switch]$AutoClose)
+      [switch]$AutoClose,
+      [string]$TaskName)
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $MyInvocation.MyCommand.Path
+$repo = Split-Path -Parent $PSScriptRoot
 $env:PYTHONIOENCODING = 'utf-8'
 [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 try {
@@ -30,4 +31,7 @@ try {
 } catch {
     Write-Host "Ошибка: $($_.Exception.Message)" -ForegroundColor Red
     Read-Host 'Нажмите Enter, чтобы закрыть окно'
+    exit 1
+} finally {
+    if ($TaskName) { Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false }
 }

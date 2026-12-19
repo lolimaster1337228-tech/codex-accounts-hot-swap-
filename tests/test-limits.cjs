@@ -1,6 +1,6 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
-const {snapshot,project}=require('./limits.cjs');
+const {snapshot,project}=require('../limits.cjs');
 const reset=1800000000;
 const response={accountId:'account-a',rateLimits:{primary:{usedPercent:97,resetsAt:reset,windowDurationMins:300},secondary:{usedPercent:67,resetsAt:reset+86400,windowDurationMins:10080}}};
 

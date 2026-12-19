@@ -83,7 +83,7 @@ class WorkerTests(unittest.TestCase):
                        'args': ['-c', 'from pathlib import Path;Path(' + repr(str(marker)) + ').write_text("ok")']}
             request_file = root/'request.json'
             request_file.write_text(json.dumps(request), encoding='utf8')
-            worker = subprocess.Popen([sys.executable, str(Path(__file__).with_name('worker.py')), str(request_file)])
+            worker = subprocess.Popen([sys.executable, str(Path(__file__).resolve().parents[1] / 'worker.py'), str(request_file)])
             try:
                 deadline = time.monotonic() + 8
                 while not (root/'ready').exists() and worker.poll() is None and time.monotonic() < deadline:

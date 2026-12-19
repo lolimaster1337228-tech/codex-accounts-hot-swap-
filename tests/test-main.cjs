@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const {EventEmitter}=require('node:events');
+const mainPath=require.resolve('../main.cjs');
+const mainRequire=require('node:module').createRequire(mainPath);
 
 function harness(confirm=0,files=null,options={}){
   const handlers=new Map(),calls=[],launches=[],timers=[],events=new Map(),cleared=[];let confirmations=0;
@@ -24,11 +26,11 @@ function harness(confirm=0,files=null,options={}){
     };
     return child;
   }};
-  const context={module:{exports:{}},exports:{},global:{},require:name=>name==='node:fs/promises'&&files?files:name==='electron'?electron:name==='node:child_process'?childProcess:require(name),
-    __dirname:__dirname,process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},
+  const context={module:{exports:{}},exports:{},global:{},require:name=>name==='node:fs/promises'&&files?files:name==='electron'?electron:name==='node:child_process'?childProcess:mainRequire(name),
+    __dirname:require('node:path').dirname(mainPath),process:{env:{},resourcesPath:'C:\\test-only\\resources',pid:123,argv:['test.exe'],execPath:'test.exe'},
     setTimeout:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearTimeout:id=>cleared.push(id),
     setInterval:(fn,delay)=>{timers.push({fn,delay});return timers.length},clearInterval:id=>cleared.push(id),console,URL};
-  vm.runInNewContext(fs.readFileSync(require.resolve('./main.cjs'),'utf8'),context);
+  vm.runInNewContext(fs.readFileSync(mainPath,'utf8'),context);
   context.module.exports.install({getConnection:options.getConnection??(()=>{throw new Error('No live connection in tests')}),home:'C:\\test-only'});
   const frame={url:'app://-/index.html'},event={senderFrame:frame,sender:{mainFrame:frame}};
   return {handlers,calls,launches,timers,events,cleared,event,confirmations:()=>confirmations};
