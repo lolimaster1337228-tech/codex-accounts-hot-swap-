@@ -6,11 +6,49 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
+import worker
 from test_vault import fixture
 from vault import Vault, identity, vault_lock
 
 
 class WorkerTests(unittest.TestCase):
+    def test_capture_excludes_external_commands_but_keeps_app_server(self):
+        rows = [dict(ProcessId=10, ParentProcessId=1, ExecutablePath=r'C:\fixture\app\ChatGPT.exe'),
+                dict(ProcessId=11, ParentProcessId=10, ExecutablePath=r'C:\fixture\app\resources\codex.exe'),
+                dict(ProcessId=12, ParentProcessId=10, ExecutablePath=r'C:\Windows\cmd.exe')]
+        with patch('worker.subprocess.run') as run:
+            run.return_value.stdout = json.dumps(rows)
+            self.assertEqual(worker.capture_tree(10), {10,11})
+
+    def test_window_probe_rejects_process_without_window(self):
+        with patch('worker.subprocess.run') as run:
+            run.return_value.returncode = 0
+            run.return_value.stdout = ''
+            self.assertFalse(worker.app_window_running('fixture.exe'))
+            run.return_value.stdout = '42'
+            self.assertTrue(worker.app_window_running('fixture.exe'))
+
+    def test_launch_retries_when_window_missing_and_reports_success(self):
+        from contextlib import nullcontext
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as temp:
+            request_file = Path(temp)/'request.json'
+            request_file.write_text(json.dumps({'parentPid':1,'vault':str(Path(temp)/'vault'),
+                'executable':'ChatGPT.exe','automatic':True}))
+            kernel=MagicMock()
+            handles=iter([(kernel,[])])
+            # Generator close mirrors the process_handles context.
+            def context():
+                yield kernel, []
+            with patch('worker.capture_tree',return_value=set()), patch('worker.process_handles',return_value=context()), patch('worker.transition'), patch('worker.vault_lock',return_value=nullcontext()), patch('worker.subprocess.Popen') as launch, patch('worker.time.sleep'), patch('worker.app_window_running',side_effect=[False]*10+[True]):
+                worker.run(request_file)
+                self.assertEqual(launch.call_count,2)
+            result=json.loads((Path(temp)/'result.json').read_text())
+            self.assertTrue(result['ok'])
+            self.assertTrue(result['automatic'])
+
     def test_vault_lock_serializes_other_process(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)/'vault'

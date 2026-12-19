@@ -129,3 +129,24 @@ test('failed connection records stage and backs off before retrying',async()=>{
   assert.equal(reports[0].stage,'connection');
   assert.ok(reports[0].retryAt>reports[0].checkedAt);
 });
+
+ test('full quota refresh exposes newly fetched snapshot and retries empty candidate refresh',async()=>{
+ const current={id:'a'.repeat(64),email:'test@example.test',accountId:'account-a'};
+ const h=harness(0,{readFile:async()=>'{"enabled":false}',mkdir:async()=>{},writeFile:async()=>{}},
+ {getConnection:()=>({sendAppServerRequest:async method=>method==='account/read'?{account:{type:'chatgpt',email:current.email}}:{rateLimits:{primary:{usedPercent:77,windowDurationMins:300}}}}),
+ vault:req=>req.action==='current'?{current}:req.action==='list'?{accounts:[{...current,active:true}]}:req.action==='refresh_usage'?{updated:0}:{ok:true}});
+ const tick=h.timers.find(t=>t.delay===15*60*1000).fn;
+ tick();await new Promise(resolve=>setImmediate(resolve));
+ tick();await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(h.calls.filter(x=>x==='refresh_usage').length,2);
+ const data=await h.handlers.get('ca2:list')(h.event);
+ assert.equal(data.accounts[0].usage.windows[0].remainingPercent,23);
+ });
+ test('manual account validation has a timeout and releases operation lock',async()=>{
+ const h=harness(0,null,{getConnection:()=>({sendAppServerRequest:method=>method==='thread/loaded/list'?Promise.resolve({data:[]}):new Promise(()=>{})})});
+ const result=h.handlers.get('ca2:add')(h.event);
+ await new Promise(resolve=>setImmediate(resolve));
+ const assertion=assert.rejects(result,/quota-timeout/);
+ h.timers.find(t=>t.delay===8000).fn();await assertion;
+ await h.handlers.get('ca2:list')(h.event);
+ });
