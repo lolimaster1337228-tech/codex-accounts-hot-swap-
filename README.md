@@ -44,9 +44,11 @@ Give your agent the repository URL and this request:
 
 ```text
 Clone this repository and read AGENTS.md and README.md.
-Check my installed Codex version and adapt it to my environment.
-Create a prepared copy using my existing local chats and a desktop
-shortcut. Verify startup. I will complete account sign-in myself.
+Follow the AGENTS.md checklist from version detection through testing
+and installation. Verify the isolated launch before using my regular
+profile. Then verify the desktop shortcut, local chats, and Accounts menu.
+I will complete sign-in myself. Report the installed version, tests,
+what was verified in the app, and anything still pending.
 ```
 
 ## Compatibility

@@ -21,6 +21,36 @@
 
 Секреты хранятся только в локальном профиле пользователя Windows. Исходники и тесты должны оставаться переносимыми: не добавляйте абсолютные пути конкретной машины, имена пользователя, экспортированные токены, бинарники приложения и его базы данных.
 
+## Первый запуск на компьютере пользователя
+
+Все команды выполняйте из корня репозитория в PowerShell. Проверьте, что `python --version` и `node --version` работают. Node.js нужен для тестов. Выполните команды тестирования из раздела «Проверка результата» до установки. На проверенной ревизии ожидаются 24 теста Python и 34 теста JavaScript. Любой упавший тест разберите до переключения ярлыка.
+
+```powershell
+$package = powershell.exe -NoProfile -Command 'Get-AppxPackage OpenAI.Codex | Select-Object -First 1 Version,InstallLocation | ConvertTo-Json -Compress' | ConvertFrom-Json
+if (-not $package) { throw 'Установите официальный Codex для Windows и повторите проверку.' }
+$package | Select-Object Version,InstallLocation
+if ([string]$package.Version -ne '26.1215.4371.0') { throw 'Версия не совпадает с проверенной сборкой. См. порядок проверки совместимости выше.' }
+$source = Join-Path $package.InstallLocation 'app'
+$destination = Join-Path $env:LOCALAPPDATA ("CodexAccounts-" + $package.Version)
+if (Test-Path -LiteralPath $destination) { throw 'Выберите новый каталог для тестовой копии.' }
+python install_portable.py --source $source --destination $destination --no-shortcut
+if ($LASTEXITCODE -ne 0) { throw 'Подготовка копии не удалась.' }
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Launch-Isolated-Test.ps1 -InstallDir $destination
+```
+
+На этом этапе должно появиться окно новой копии. Проверяйте путь процесса по точному совпадению с `$destination\app\ChatGPT.exe`. Затем закройте тестовое окно и дождитесь завершения процессов копии. При переходе на обычный профиль сначала закройте другие окна Codex, использующие этот профиль. Пробный запуск с обычным профилем выполняется командой `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Launch-Shared-Profile.ps1 -InstallDir $destination`.
+
+После успешного пробного запуска создайте или обновите ярлык «Codex Accounts». Сохраните прежний ярлык, если он существует. Цель ярлыка — Windows PowerShell, рабочая папка — `$destination`, аргументы — `-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "<подготовленная копия>\Launch-Shared-Profile.ps1" -InstallDir "<подготовленная копия>"`. Оба пути должны указывать на один каталог. Проверьте ярлык отдельным запуском.
+
+## Как разбирать ошибки
+
+| Симптом | Что проверить |
+|---|---|
+| Установщик отклонил сборку | Сверьте номер MSIX и точный каталог `app`. Запишите сообщение об ошибке и остановите установку этой сборки. |
+| Ярлык ничего не открывает | Запустите тот же PowerShell-сценарий из консоли с явным `-InstallDir`. Проверьте manifest, путь EXE и открытые копии Codex. |
+| Окно открылось, но пункта «Аккаунты» нет | Проверьте путь процесса и меню профиля. Успешный запуск приложения сам по себе не подтверждает работу панели. |
+| Обновлятор закрыл окно, но новое не появилось | Проверьте ошибку в окне задачи Windows, `rollbackDirectory` в manifest и наличие окна у процесса из нужного каталога. Сохраните резервную копию для отката. |
+
 ## Обновление подготовленной копии
 
 - Для изменения менеджера на той же сборке используйте `prepare.patch_asar` с `update_existing=True`, отдельный staged ASAR и новый каталог резервной копии. Запускайте `Schedule-Prepared-Update.ps1` с явными `-InstallDir`, `-StagedArchive`, `-BackupDir`. `-AutoClose` закрывает процессы этой копии через пять секунд; применяйте его после согласованного завершения работы пользователя.
