@@ -1,5 +1,6 @@
 """Local account vault. Secrets stay in this process and are encrypted with Windows DPAPI."""
 import base64
+from datetime import datetime
 import ctypes
 from ctypes import wintypes
 import hashlib
@@ -99,8 +100,18 @@ def identity(raw):
     key = hashlib.sha256(json.dumps([subject, account], separators=(',', ':')).encode()).hexdigest()
     auth_claim = claims.get('https://api.openai.com/auth')
     plan = auth_claim.get('chatgpt_plan_type') if isinstance(auth_claim, dict) else None
+    active_until = auth_claim.get('chatgpt_subscription_active_until') if isinstance(auth_claim, dict) else None
+    expires_at = None
+    if isinstance(active_until, str):
+        try:
+            end = datetime.fromisoformat(active_until.replace('Z', '+00:00'))
+            if end.tzinfo is not None:
+                expires_at = end.timestamp()
+        except (ValueError, OverflowError, OSError):
+            pass
     return {'id': key, 'email': email, 'accountId': account,
-            'planType': plan if isinstance(plan, str) else None}
+            'planType': plan if isinstance(plan, str) else None,
+            'subscriptionEndsAt': expires_at}
 
 
 class Vault:
@@ -127,13 +138,17 @@ class Vault:
         accounts = []
         for row in value['accounts']:
             plan = row.get('planType')
-            if 'planType' not in row:
+            ends_at = row.get('subscriptionEndsAt')
+            if 'subscriptionEndsAt' not in row:
                 try:
-                    plan = identity(json.dumps(row['auth']).encode())['planType']
+                    info = identity(json.dumps(row['auth']).encode())
+                    plan = plan or info['planType']
+                    ends_at = info['subscriptionEndsAt']
                 except (KeyError, ValueError, TypeError, IndexError):
                     plan = None
             accounts.append({k: row[k] for k in ('id', 'email', 'accountId')} |
                             {'active': row['id'] == current, 'planType': plan,
+                             'subscriptionEndsAt': ends_at,
                              'usage': value.get('usage', {}).get(row['id'])})
         return {'accounts': accounts, 'remember': value['remember']}
 
@@ -231,6 +246,31 @@ def execute(request):
     vault = Vault(request['vault'])
     auth = Path(request['auth'])
     action = request['action']
+    if action == 'export_account':
+        row = next((item for item in vault.load()['accounts'] if item['id'] == request['id']), None)
+        if row is None:
+            raise ValueError('Saved account missing')
+        raw = json.dumps(row['auth']).encode()
+        if identity(raw)['id'] != row['id']:
+            raise ValueError('Saved account identity mismatch')
+        envelope = {'format': 'codex-accounts-dpapi-v1',
+                    'payload': base64.b64encode(protect(raw)).decode()}
+        destination = Path(request['path'])
+        if destination.exists():
+            raise FileExistsError('Export destination exists')
+        atomic_write(destination, json.dumps(envelope).encode())
+        return {'ok': True}
+    if action == 'import_account':
+        source = Path(request['path'])
+        if source.stat().st_size > 1024 * 1024:
+            raise ValueError('Import file too large')
+        envelope = json.loads(source.read_text(encoding='utf8'))
+        if envelope.get('format') != 'codex-accounts-dpapi-v1':
+            raise ValueError('Unsupported import format')
+        raw = protect(base64.b64decode(envelope['payload'], validate=True), decrypt=True)
+        info = identity(raw)
+        vault.save(raw)
+        return {'ok': True, 'id': info['id']}
     if action == 'list':
         current = None
         if auth.exists():

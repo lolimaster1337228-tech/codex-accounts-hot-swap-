@@ -15,6 +15,20 @@ def fixture(subject='user-a', refresh='refresh-a'):
 
 
 class VaultTests(unittest.TestCase):
+    def test_encrypted_json_export_and_import(self):
+        source = self.file.parent / 'account.json'
+        original = fixture()
+        info = Vault(self.file, codec=protect).save(original)
+        exported = execute(dict(action='export_account', vault=str(self.file),
+                                auth=str(self.file.parent/'missing-auth'), id=info['id'], path=str(source)))
+        self.assertTrue(exported['ok'])
+        self.assertNotIn(b'test-access', source.read_bytes())
+        Vault(self.file).remove(info['id'])
+        restored = execute(dict(action='import_account', vault=str(self.file),
+                                auth=str(self.file.parent/'missing-auth'), path=str(source)))
+        self.assertEqual(restored['id'], info['id'])
+        self.assertEqual(Vault(self.file).restore(info['id']), original)
+
     def test_active_usage_reads_server_without_modifying_login(self):
         auth = self.file.parent/'auth.json'
         auth.write_bytes(fixture())

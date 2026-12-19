@@ -226,6 +226,23 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
       buttons:['Отмена','Удалить'],defaultId:0,cancelId:0});
     if(confirmation.response===1)await vault('remove',{id});
   });
+  handle('export',async(event,id)=>{
+    if(typeof id!=='string'||!/^[a-f0-9]{64}$/.test(id))throw new Error('Invalid account');
+    const saved=await vault('list');
+    if(!saved.accounts.some(account=>account.id===id))throw new Error('Saved account missing');
+    const result=await dialog.showSaveDialog(BrowserWindow.fromWebContents(event.sender),{
+      title:'Экспортировать аккаунт',defaultPath:'codex-account.json',
+      filters:[{name:'JSON',extensions:['json']}],showOverwriteConfirmation:true});
+    if(result.canceled||!result.filePath)return {canceled:true};
+    return vault('export_account',{id,path:result.filePath});
+  });
+  handle('import',async(event)=>{
+    const result=await dialog.showOpenDialog(BrowserWindow.fromWebContents(event.sender),{
+      title:'Импортировать аккаунт',properties:['openFile'],
+      filters:[{name:'JSON',extensions:['json']}]});
+    if(result.canceled||!result.filePaths?.[0])return {canceled:true};
+    return vault('import_account',{path:result.filePaths[0]});
+  });
   handle('switch',(event,id)=>restart(event,'switch',id));
   handle('add',event=>restart(event,'add',null));
   handle('recover',event=>restart(event,'recover',null));

@@ -16,7 +16,8 @@
   const open = document.createElement('button'); open.id = 'ca-open';open.type='button';open.setAttribute('aria-label',t('Аккаунты','Accounts'));open.title=t('Аккаунты','Accounts');open.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5.5 19a6.5 6.5 0 0 1 13 0"/></svg>';
   const panel = document.createElement('dialog'); panel.className = 'ca';
   panel.setAttribute('aria-labelledby', 'ca-title');
-  panel.innerHTML = `<header><h2 id="ca-title">${t('Аккаунты','Accounts')}</h2><button class="close" aria-label="${t('Закрыть','Close')}">×</button></header><div class="content"><div class="rows"></div><button class="add">＋ ${t('Добавить аккаунт','Add account')}</button></div><p class="status" role="status" aria-live="polite"></p>`;
+  panel.innerHTML = `<header><h2 id="ca-title">${t('Аккаунты','Accounts')}</h2><button class="close" aria-label="${t('Закрыть','Close')}">×</button></header><div class="content"><div class="rows"></div><div class="account-actions"><button class="add">＋ ${t('Добавить аккаунт','Add account')}</button><button class="import">⇧ ${t('Импортировать','Import')}</button></div></div><p class="status" role="status" aria-live="polite"></p>`;
+  style.textContent += '.ca .account-actions{display:flex;gap:8px;margin:10px 8px}.ca .account-actions button{flex:1;min-width:0;margin:0;text-align:center;padding:9px 5px}';
   const confirm = document.createElement('dialog'); confirm.className = 'ca';
   const gear=document.createElement('button');gear.textContent='⚙';gear.title=t('Настройки автосмены','Automatic switching settings');gear.style.marginLeft='auto';panel.querySelector('header').insertBefore(gear,panel.querySelector('.close'));
   const count = document.createElement('span');
@@ -152,6 +153,10 @@
         ['team', 'Team'], ['business', 'Business'], ['enterprise', 'Enterprise'], ['edu', 'Edu']
       ]);
       plan.textContent = planLabels.get(account.planType?.toLowerCase()) ?? t('Тариф: —','Plan: —');
+      if (Number.isFinite(account.subscriptionEndsAt) && account.planType?.toLowerCase() !== 'free') {
+        const days = Math.max(0, Math.ceil((account.subscriptionEndsAt * 1000 - Date.now()) / 86400000));
+        plan.textContent += ` · ${days} ${t('дн.', 'd')}`;
+      }
       plan.style.cssText = 'flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:#ffffff12;color:#ccc';
       headline.append(email, plan);
       const quota=document.createElement('span');quota.className='quota';drawQuota(quota,account.usage);quotaViews.push({node:quota,usage:account.usage});
@@ -167,7 +172,7 @@
         confirm.querySelector('.confirm-copy').textContent = en ? `Saved sign-in ${account.email} will be removed from this list. The OpenAI account${account.active ? ' and current sign-in' : ''} will remain.` : `Сохранённый вход ${account.email} будет удалён из списка. Сам аккаунт OpenAI${account.active ? ' и текущий вход' : ''} останутся.`;
         confirm.showModal(); confirm.querySelector('.no').focus();
       };
-      row.append(choose, remove); rows.append(row);
+      if(api.exportAccount){const exportButton=document.createElement('button');exportButton.className='remove';exportButton.textContent='⇩';exportButton.title=t('Экспортировать зашифрованный JSON','Export encrypted JSON');exportButton.setAttribute('aria-label',exportButton.title);exportButton.onclick=()=>run(()=>api.exportAccount(account.id));row.append(choose,exportButton,remove);}else row.append(choose,remove);rows.append(row);
     }
     if (!data.accounts.length) { const empty = document.createElement('p'); empty.className = 'empty'; empty.textContent = t('Сохранённых аккаунтов пока нет.','No saved accounts yet.'); rows.append(empty); }
     status.textContent = data.message || '';
@@ -181,6 +186,7 @@
   };
   panel.querySelector('.close').onclick = () => panel.close();
   panel.querySelector('.add').onclick = () => run(() => api.add());
+  panel.querySelector('.import').onclick = () => run(() => api.importAccount());
   open.onclick = () => {
     panel.showModal();
     clearInterval(countdown);

@@ -26,6 +26,8 @@ This tool is designed to optimize your workflow when you have multiple personal 
 | Limits and resets | Full refresh at startup and every 15 minutes. Active account every 5 seconds with automatic switching enabled, with backoff on errors. |
 | Automatic switching | Remaining threshold, 5-hour or weekly ranking, optional tie breaker |
 | Saved sign-ins | Automatic saving, Windows DPAPI encryption, confirmed removal |
+
+The export button beside each saved account writes an encrypted JSON file. The Import button beside Add account restores it. Windows DPAPI ties the file to the same Windows user profile, so this format is for local backup and restore.
 | Familiar workspace | Shared local chats and projects in a separate app copy |
 
 ## Interface
