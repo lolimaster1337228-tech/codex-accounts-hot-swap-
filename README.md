@@ -30,11 +30,7 @@ This tool is designed to optimize your workflow when you have multiple personal 
 
 ## Interface
 
-The settings preview is rendered from manager code. Menu and account previews are edited from app screenshots. All `example.test` accounts are fictional.
-
-Profile menu and account list in Russian and English. Edited from screenshots of the current app: personal data replaced and English labels translated.
-
-![Profile menu and accounts — RU / EN](docs/images/profile-menu-and-accounts.png)
+The account window above is rendered from the current manager code with fictional `example.test` accounts. It shows masked emails, the account count, and Plus, Pro, and Free plan labels. The settings preview is also rendered from manager code.
 
 Automatic switching settings:
 
