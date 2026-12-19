@@ -19,6 +19,9 @@
   panel.innerHTML = `<header><h2 id="ca-title">${t('Аккаунты','Accounts')}</h2><button class="close" aria-label="${t('Закрыть','Close')}">×</button></header><div class="content"><div class="rows"></div><button class="add">＋ ${t('Добавить аккаунт','Add account')}</button></div><p class="status" role="status" aria-live="polite"></p>`;
   const confirm = document.createElement('dialog'); confirm.className = 'ca';
   const gear=document.createElement('button');gear.textContent='⚙';gear.title=t('Настройки автосмены','Automatic switching settings');gear.style.marginLeft='auto';panel.querySelector('header').insertBefore(gear,panel.querySelector('.close'));
+  const count = document.createElement('span');
+  count.style.cssText = 'color:#a6a6a6;font-size:12px;margin-left:8px';
+  gear.before(count);
   const prefs=document.createElement('dialog');prefs.className='ca';
   prefs.innerHTML=`<header><h2>${t('Автосмена','Automatic switching')}</h2></header><div class="content" style="padding:0 24px 24px;display:grid;gap:14px"><label><input name="enabled" type="checkbox">${t('Включить автосмену','Enable automatic switching')}</label><label>${t('Когда остаток','When remaining')} <select name="triggerWindow"><option value="300">${t('5 часов','5 hours')}</option><option value="10080">${t('Неделя','Week')}</option></select></label><label>${t('Не больше','At most')} <input name="threshold" type="number" min="0" max="99" style="width:60px;height:auto"> %</label><small>${t('0% — лимит исчерпан','0% means exhausted')}</small><label>${t('Выбирать остаток','Choose remaining')} <select name="order"><option value="highest">${t('Наибольший','Highest')}</option><option value="lowest">${t('Наименьший','Lowest')}</option></select></label><label>${t('По лимиту','By window')} <select name="rankWindow"><option value="10080">${t('Неделя','Week')}</option><option value="300">${t('5 часов','5 hours')}</option></select></label><small>${t('Проверка раз в 15 минут. Смена с перезапуском, когда нет загруженных задач. Следующий аккаунт должен быть выше порога.','Checked every 15 minutes. Restarts only with no loaded tasks. Next account must be above the threshold.')}</small><button class="save">${t('Сохранить','Save')}</button><button class="cancel">${t('Отмена','Cancel')}</button><small class="error"></small></div>`;
   document.body.append(prefs);
@@ -130,19 +133,34 @@
   }
   async function refresh() {
     const data = await api.list(); rows.replaceChildren(); quotaViews.length=0;
+    count.textContent = String(data.accounts.length);
+    count.setAttribute('aria-label', t('Всего аккаунтов','Total accounts') + ': ' + data.accounts.length);
     for (const account of data.accounts) {
+      const [local, domain] = account.email.split(/@(?=[^@]+$)/);
+      const masked = Array.from(local).slice(0, Math.min(2, Math.max(0, Array.from(local).length - 1))).join('')
+        + '•••' + (domain ? '@' + domain : '');
       const row = document.createElement('div'); row.className = 'row';
       const choose = document.createElement('button'); choose.className = 'choose';
-      const avatar = document.createElement('span'); avatar.className = 'avatar'; avatar.textContent = account.email.slice(0, 2).toUpperCase();
+      const avatar = document.createElement('span'); avatar.className = 'avatar'; avatar.textContent = masked.slice(0, 2).toUpperCase();
       const identity = document.createElement('span'); identity.className = 'identity';
-      const email = document.createElement('span'); email.className = 'email'; email.textContent = account.email;
+      const email = document.createElement('span'); email.className = 'email'; email.textContent = masked;
+      const headline = document.createElement('span');
+      headline.style.cssText = 'display:flex;align-items:center;gap:6px;min-width:0';
+      const plan = document.createElement('span');
+      const planLabels = new Map([
+        ['free', 'Free'], ['plus', 'Plus'], ['pro', 'Pro'], ['go', 'Go'],
+        ['team', 'Team'], ['business', 'Business'], ['enterprise', 'Enterprise'], ['edu', 'Edu']
+      ]);
+      plan.textContent = planLabels.get(account.planType?.toLowerCase()) ?? t('Тариф: —','Plan: —');
+      plan.style.cssText = 'flex:none;font-size:10px;padding:1px 5px;border-radius:4px;background:#ffffff12;color:#ccc';
+      headline.append(email, plan);
       const quota=document.createElement('span');quota.className='quota';drawQuota(quota,account.usage);quotaViews.push({node:quota,usage:account.usage});
-      email.title=account.email;identity.append(email, quota); choose.append(avatar, identity);
+      identity.append(headline, quota); choose.append(avatar, identity);
       if (account.active) { const mark = document.createElement('span'); mark.className = 'mark'; mark.textContent = '✓';mark.title=t('Текущий аккаунт','Current account'); choose.append(mark); }
-      choose.setAttribute('aria-label', account.active ? `${account.email}, ${t('текущий аккаунт','current account')}` : `${t('Переключиться на','Switch to')} ${account.email}`);
+      choose.setAttribute('aria-label', account.active ? `${masked}, ${t('текущий аккаунт','current account')}` : `${t('Переключиться на','Switch to')} ${masked}`);
       choose.onclick = () => { if (!account.active) run(() => api.switch(account.id)); };
       const remove = document.createElement('button'); remove.className = 'remove'; remove.textContent = '×';
-      remove.setAttribute('aria-label', `${t('Удалить','Remove')} ${account.email} ${t('из списка','from list')}`);
+      remove.setAttribute('aria-label', `${t('Удалить','Remove')} ${masked} ${t('из списка','from list')}`);
       remove.onclick = () => {
         if (api.nativeRemovalConfirmation) { run(() => api.remove(account.id)); return; }
         removing = account.id;

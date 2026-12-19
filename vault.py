@@ -97,7 +97,10 @@ def identity(raw):
     if not isinstance(subject, str) or not subject or not isinstance(email, str) or not email:
         raise ValueError('Login identity is missing')
     key = hashlib.sha256(json.dumps([subject, account], separators=(',', ':')).encode()).hexdigest()
-    return {'id': key, 'email': email, 'accountId': account}
+    auth_claim = claims.get('https://api.openai.com/auth')
+    plan = auth_claim.get('chatgpt_plan_type') if isinstance(auth_claim, dict) else None
+    return {'id': key, 'email': email, 'accountId': account,
+            'planType': plan if isinstance(plan, str) else None}
 
 
 class Vault:
@@ -121,10 +124,18 @@ class Vault:
 
     def listing(self, current=None):
         value = self.load()
-        return {'accounts': [{k: row[k] for k in ('id', 'email', 'accountId')} |
-                             {'active': row['id'] == current,
-                              'usage': value.get('usage', {}).get(row['id'])} for row in value['accounts']],
-                'remember': value['remember']}
+        accounts = []
+        for row in value['accounts']:
+            plan = row.get('planType')
+            if 'planType' not in row:
+                try:
+                    plan = identity(json.dumps(row['auth']).encode())['planType']
+                except (KeyError, ValueError, TypeError, IndexError):
+                    plan = None
+            accounts.append({k: row[k] for k in ('id', 'email', 'accountId')} |
+                            {'active': row['id'] == current, 'planType': plan,
+                             'usage': value.get('usage', {}).get(row['id'])})
+        return {'accounts': accounts, 'remember': value['remember']}
 
     def save(self, raw):
         info = identity(raw)
