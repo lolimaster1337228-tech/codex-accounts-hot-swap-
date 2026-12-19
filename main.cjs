@@ -94,7 +94,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
   async function vault(action, params={}) {
     return new Promise((resolve,reject) => {
       const child=spawn(python,['-X','utf8',path.join(helpers,'vault.py')],{windowsHide:true,stdio:['pipe','pipe','ignore']});
-      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},['refresh_usage','active_usage'].includes(action)?20000:10000);
+      let output=''; const timeout=setTimeout(()=>{child.kill();reject(new Error('Vault timeout'));},action==='active_usage'?20000:45000);
       child.stdout.on('data',data=>{output+=data;if(output.length>1024*1024){child.kill();reject(new Error('Vault response too large'));}});
       child.on('error',()=>{clearTimeout(timeout);reject(new Error('Cannot start vault'));});
       child.on('close',code=>{clearTimeout(timeout);try {const result=JSON.parse(output);if(code!==0||result.error)throw new Error();resolve(result);}catch{reject(new Error('Cannot access account vault'));}});
@@ -121,13 +121,12 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
             account.account.email.toLowerCase() === before.current.email.toLowerCase()) {
           verifiedCurrent=before.current;
           const usage=await readActiveQuota(connection,before.current);
-          if(usage)await vault('usage',{id:before.current.id,usage});
+          if(usage){activeSnapshot={id:before.current.id,usage};await vault('usage',{id:before.current.id,usage});}
         }
       } catch { /* An offline host keeps the last snapshot. */ }
 
       if(Date.now()-lastCandidatesAt>=15*60*1000){
-        lastCandidatesAt=Date.now();
-        try { await vault('refresh_usage'); } catch { /* Keep saved snapshots. */ }
+        try { const result=await vault('refresh_usage');if(result.updated>0)lastCandidatesAt=Date.now(); } catch { /* Retry on the next decision. */ }
       }
       for (const window of BrowserWindow.getAllWindows()) {
         try {
@@ -168,7 +167,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
         buttons:['Отмена','Продолжить'],defaultId:0,cancelId:0});
       if(response.response!==1)return;
     }
-    const account=await connection.sendAppServerRequest('account/read',{refreshToken:false});
+    const account=await bounded(connection.sendAppServerRequest('account/read',{refreshToken:false}));
     const stored=await vault('current');
     if(account?.account?.type==='chatgpt'){
       if(!stored.current||stored.current.email.toLowerCase()!==account.account.email.toLowerCase())throw new Error('Stored login does not match the running app');
@@ -194,6 +193,7 @@ module.exports.install = function ({getConnection, python = 'python', home = pro
     }
     if(!ready)throw new Error('Restart helper could not verify the process tree');
     transitionPending=true;
+    if(!automatic)setTimeout(()=>{transitionPending=false;quitting=false;},65000);
     // app.quit honors normal before-quit cancellation. The worker changes nothing
     // if the app remains open, including when a task prevents shutdown.
     setTimeout(()=>automatic?app.exit(0):app.quit(),150);

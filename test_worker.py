@@ -7,10 +7,23 @@ import tempfile
 import time
 import unittest
 from test_vault import fixture
-from vault import Vault, identity
+from vault import Vault, identity, vault_lock
 
 
 class WorkerTests(unittest.TestCase):
+    def test_vault_lock_serializes_other_process(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)/'vault'
+            marker = Path(temp)/'marker'
+            code = 'from vault import vault_lock;from pathlib import Path;import sys\nwith vault_lock(sys.argv[1]): Path(sys.argv[2]).write_text("ok")'
+            with vault_lock(path):
+                child = subprocess.Popen([sys.executable, '-c', code, str(path), str(marker)])
+                time.sleep(.3)
+                self.assertFalse(marker.exists())
+                self.assertIsNone(child.poll())
+            self.assertEqual(child.wait(timeout=5),0)
+            self.assertTrue(marker.exists())
+
     def test_waits_for_exit_and_captures_final_refresh(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

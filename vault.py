@@ -11,7 +11,32 @@ import uuid
 import urllib.request
 import urllib.error
 import time
+from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+@contextmanager
+def vault_lock(path):
+    import msvcrt
+    lock = Path(str(path) + '.lock')
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open('a+b') as stream:
+        if stream.tell() == 0:
+            stream.write(b'0'); stream.flush()
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                break
+            except OSError:
+                if time.monotonic() >= deadline:
+                    raise TimeoutError('Vault lock timeout')
+                time.sleep(.05)
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def protect(data, decrypt=False):
@@ -274,7 +299,12 @@ def execute(request):
 
 if __name__ == '__main__':
     try:
-        result = execute(json.load(sys.stdin))
+        request = json.load(sys.stdin)
+        if request['action'] in ('active_usage', 'current'):
+            result = execute(request)
+        else:
+            with vault_lock(request['vault']):
+                result = execute(request)
         print(json.dumps(result, ensure_ascii=False))
     except Exception:
         # No raw exception text: parser errors and paths may include private data.

@@ -11,14 +11,16 @@ import subprocess
 import sys
 import time
 from transition import transition
-from vault import atomic_write
+from vault import atomic_write, vault_lock
 
 
 def capture_tree(parent):
-    script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId | ConvertTo-Json -Compress'
+    script = 'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,ExecutablePath | ConvertTo-Json -Compress'
     result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
                             capture_output=True, text=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW)
     rows = json.loads(result.stdout)
+    parent_row = next((row for row in rows if int(row['ProcessId']) == parent), None)
+    app_root = str(Path(parent_row['ExecutablePath']).parent).lower() if parent_row and parent_row.get('ExecutablePath') else None
     family = {parent}
     excluded = {os.getpid()}
     for _ in range(len(rows)):
@@ -31,7 +33,18 @@ def capture_tree(parent):
                 family.add(pid)
         if before == (len(family), len(excluded)):
             break
-    return family - excluded
+    # Shell commands can outlive the UI. Wait only for app-owned processes,
+    # including the app-server, which may still update credentials.
+    return {int(row['ProcessId']) for row in rows if int(row['ProcessId']) in family-excluded and
+            (int(row['ProcessId']) == parent or app_root and str(row.get('ExecutablePath') or '').lower().startswith(app_root + os.sep))}
+
+
+def app_window_running(executable):
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+        'Get-Process | Where-Object { $_.Path -eq $env:CA_LAUNCH_EXE -and $_.MainWindowHandle -ne 0 } | Select-Object -ExpandProperty Id'],
+        env=os.environ | {'CA_LAUNCH_EXE': executable}, capture_output=True, text=True,
+        timeout=10, creationflags=subprocess.CREATE_NO_WINDOW)
+    return result.returncode == 0 and bool(result.stdout.strip())
 
 
 def process_handles(pids):
@@ -70,7 +83,8 @@ def run(request_path):
                 raise RuntimeError('Codex is still running; no credentials changed')
             time.sleep(.2)
         stage = 'handoff'
-        transition(request)
+        with vault_lock(request['vault']):
+            transition(request)
         stage = 'launch'
         for attempt in range(3):
             child = subprocess.Popen([request['executable'], *request.get('args', [])],
@@ -79,8 +93,13 @@ def run(request_path):
                          creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
             if Path(request['executable']).name.lower() != 'chatgpt.exe':
                 break
-            time.sleep(5)
-            if child.poll() is None:
+            opened = False
+            for _ in range(10):
+                time.sleep(1)
+                if app_window_running(request['executable']):
+                    opened = True
+                    break
+            if opened:
                 break
             if attempt == 2:
                 raise RuntimeError('App did not stay running')
